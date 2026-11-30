@@ -1,0 +1,554 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<!-- social:start -->
+<meta name="description" content="Session 6 of 6. CloudTrail events for Lake Formation and Athena, what they prove and what they cannot, then the access bench: real rows, five personas, eight queries and a ladder from IAM only to workgroup byte limits, with a mis-tag and an escape to break it.">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Learn with Phoebe">
+<meta property="og:title" content="Audit and the access bench - learn lake formation athena with phoebe">
+<meta property="og:description" content="Session 6 of 6. GrantPermissions, GetDataAccess and StartQueryExecution, then 30,000 personal data values brought down to 398 on real rows.">
+<meta property="og:url" content="https://phoebefu6.github.io/learn-lake-formation-athena-with-phoebe/courses/06-audit-and-the-access-bench.html">
+<meta property="og:image" content="https://phoebefu6.github.io/learn-lake-formation-athena-with-phoebe/assets/og-cover.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Audit and the access bench - learn lake formation athena with phoebe">
+<meta name="twitter:description" content="Session 6 of 6. What comes back, what it costs, and what proves it, measured on real rows.">
+<meta name="twitter:image" content="https://phoebefu6.github.io/learn-lake-formation-athena-with-phoebe/assets/og-cover.png">
+<!-- social:end -->
+<title>Session 6 · Audit and the access bench - learn lake formation athena with phoebe</title>
+<link rel="stylesheet" href="../assets/style.css?v=4">
+</head>
+<body>
+
+<div class="toolbar">
+  <div class="wrap">
+    <span class="crumb"><a href="../index.html">learn-lake-formation-athena-with-phoebe</a> / Session 6 of 6</span>
+    <button class="btn" id="toggle-all" type="button">Expand all</button>
+    <button class="btn primary" id="zoom-toggle" type="button">Projector zoom: off</button>
+  </div>
+</div>
+
+<header class="masthead">
+  <div class="wrap">
+    <div class="eyebrow">Learn Lake Formation &amp; Governed Athena with Phoebe · Session 6 of 6</div>
+    <h1>Audit and the <span class="accent">access bench</span></h1>
+    <p class="sub">Five sessions built Ironbark Freight's access: grants, tags, filters, limits, and a role with no side door. Tonight asks the last part of the question: what proves it? First the evidence AWS keeps, in CloudTrail, and the places that evidence goes quiet. Then the bench, where every fix from the earlier sessions runs on real rows and you can watch a single wrong tag, or a single leftover permission, undo it.</p>
+    <div class="chip-row">
+      <span class="chip level">🔴 Capstone</span>
+      <span class="chip audience">Everyone who took sessions 1 to 5, or knows grants, tags and workgroups</span>
+      <span class="chip audience">No AWS account needed: the bench runs in this page</span>
+      <span class="chip time">45 min</span>
+    </div>
+    <div class="agenda">
+      <span class="a1" style="flex:1">0-3 · Welcome</span>
+      <span class="a2" style="flex:4">3-18 · CloudTrail, proof, the engine</span>
+      <span class="a3" style="flex:5">18-40 · Build-along: climb the ladder</span>
+      <span class="a4" style="flex:1">40-45 · Q&amp;A</span>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+
+  <section class="section" id="intro">
+    <div class="section-kicker">
+      <span class="klabel">Part 0</span>
+      <h2>Where we start</h2>
+    </div>
+    <p class="lede">The running case is still the Constructed Ironbark Freight example: five readers, three Gold tables, one Region. An auditor will not accept "we set up Lake Formation" as an answer. They will ask who could read customer cities last quarter, who granted that access, and whether anyone read the files by another route. Tonight we find which of those questions CloudTrail can answer, as read from the AWS documentation on 2026-11-30, and then measure the access itself on the bench.</p>
+
+    <div class="legend">
+      <span class="pill">🎫 Clear all three quiz questions to stamp your passport</span>
+      <span class="pill">Live = presented in the 45 minutes</span>
+      <span class="pill">Self-study = the full depth, after class</span>
+      <span class="pill">★ Build-along = do it yourself, in the page</span>
+    </div>
+
+    <div class="callout win">
+      <p><strong>★ What you walk out with tonight.</strong> Ironbark Freight's access scorecard: for every rung from IAM only to workgroup limits, the personal data values each persona can read, the queries denied and cancelled, the modelled monthly cost and the number of grants, plus the two breakages that undo the work and the log entries that would show them.</p>
+    </div>
+  </section>
+
+  <section class="section" id="part-1">
+    <div class="section-kicker">
+      <span class="klabel">Part 1 · covers CloudTrail events for Lake Formation and Athena</span>
+      <h2>Three log entries for one query</h2>
+      <span class="tag concept">5 min live</span>
+    </div>
+    <p class="lede">CloudTrail records every Lake Formation API call and every Athena API call. One governed query leaves entries in at least two places: Athena logs StartQueryExecution when the query is submitted, and Lake Formation logs GetDataAccess when it vends temporary credentials to read a registered location. If S3 data events are switched on, each file read appears as well. The entries are useful together, and the joins between them are narrower than most people assume.</p>
+
+    <figure class="zoomable">
+      <svg viewBox="0 0 880 336" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Three CloudTrail entries for one Athena query. Athena StartQueryExecution: the caller's identity, the query text shown as OMITTED, and a query execution id that GetQueryExecution turns back into SQL. Lake Formation GetDataAccess: logged when credentials are vended, with requesterService and lakeFormationPrincipal. S3 GetObject, a data event: the registration role as principal, and since February 2026 an opt-in source identity with the caller's role id. No shared query id is documented between the first two; the second and third join on the role id.">
+        <defs>
+          <filter id="w6aSk" x="-3%" y="-3%" width="106%" height="106%"><feTurbulence type="fractalNoise" baseFrequency="0.02" numOctaves="2" seed="61" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="2.4" xChannelSelector="R" yChannelSelector="G"/></filter>
+        </defs>
+        <style>
+          .w6aH { font: 800 12px Inter, sans-serif; fill: #1A2925; }
+          .w6aC { font: 700 11px ui-monospace, Menlo, monospace; fill: #2B4A42; }
+          .w6aS { font: 400 11px Inter, sans-serif; fill: #4D605A; }
+          .w6aA { font: 700 11px Inter, sans-serif; fill: #4F796E; }
+          .w6aB { font: 800 11px Inter, sans-serif; fill: #6B3C00; }
+          .w6aN { font: 400 12px Inter, sans-serif; fill: #4D605A; }
+        </style>
+
+        <text class="w6aA" x="30" y="30">ONE ATHENA QUERY, THREE CLOUDTRAIL ENTRIES</text>
+
+        <g filter="url(#w6aSk)" fill="none" stroke="#1A2925" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="30" y="48" width="250" height="146" rx="12" transform="rotate(-0.4 155 121)" fill="#FFFFFF"/>
+          <rect x="315" y="48" width="250" height="146" rx="12" transform="rotate(0.4 440 121)" fill="#EDF5F2"/>
+          <rect x="600" y="48" width="250" height="146" rx="12" transform="rotate(-0.3 725 121)" fill="#FFFFFF" stroke-dasharray="7 5"/>
+          <path d="M155 198 L155 214 L440 214 L440 198" stroke-dasharray="5 6"/>
+          <path d="M452 198 L452 262 L725 262 L725 198"/>
+        </g>
+
+        <text class="w6aC" x="46" y="72">athena.amazonaws.com</text>
+        <text class="w6aH" x="46" y="92">StartQueryExecution</text>
+        <text class="w6aS" x="46" y="114">userIdentity: the caller's role</text>
+        <text class="w6aB" x="46" y="132">queryString: ***OMITTED***</text>
+        <text class="w6aS" x="46" y="150">responseElements: queryExecutionId</text>
+        <text class="w6aS" x="46" y="176">SQL: call GetQueryExecution</text>
+
+        <text class="w6aC" x="331" y="72">lakeformation.amazonaws.com</text>
+        <text class="w6aH" x="331" y="92">GetDataAccess</text>
+        <text class="w6aS" x="331" y="114">logged when credentials</text>
+        <text class="w6aS" x="331" y="132">are vended for a location</text>
+        <text class="w6aS" x="331" y="150">requesterService</text>
+        <text class="w6aS" x="331" y="168">lakeFormationPrincipal</text>
+
+        <text class="w6aC" x="616" y="72">s3.amazonaws.com</text>
+        <text class="w6aH" x="616" y="92">GetObject (data event)</text>
+        <text class="w6aS" x="616" y="114">principal: registration role</text>
+        <text class="w6aS" x="616" y="132">sourceIdentity: caller's role id</text>
+        <text class="w6aS" x="616" y="150">opt-in since February 2026</text>
+        <text class="w6aS" x="616" y="168">data events cost extra</text>
+
+        <text class="w6aB" x="168" y="238">no shared query id documented</text>
+        <text class="w6aB" x="470" y="286">each GetObject maps to a GetDataAccess, joined on the role id</text>
+
+        <text class="w6aN" x="30" y="318">Dashed box: only there if you switched S3 data events on. Without them, a file read leaves no entry here.</text>
+      </svg>
+      <figcaption>🔍 Click to zoom - the query, the credentials and the file read are three entries in three services, and only some of them join cleanly</figcaption>
+    </figure>
+
+    <details class="card" open>
+      <summary><span class="mode live">Live</span>The events worth knowing by name<span class="mini">3 min</span><span class="caret">▶</span></summary>
+      <div class="body">
+        <table class="clean">
+          <tr><th>Event</th><th>Logged by</th><th>What it tells you</th></tr>
+          <tr><td><strong>GrantPermissions, RevokePermissions</strong></td><td>Lake Formation</td><td>Who granted (userIdentity), to whom (requestParameters.principal), on which resource, which permissions. Failed grants are logged too, with an error code</td></tr>
+          <tr><td><strong>PutDataLakeSettings</strong></td><td>Lake Formation</td><td>Changes to the admins and the default settings, including IAMAllowedPrincipals defaults</td></tr>
+          <tr><td><strong>GetDataAccess</strong></td><td>Lake Formation</td><td>Nobody calls it directly. It is logged whenever an engine requests temporary credentials for a registered location; additionalEventData carries requesterService and lakeFormationPrincipal, the end principal</td></tr>
+          <tr><td><strong>StartQueryExecution</strong></td><td>Athena</td><td>Who submitted a query, in which workgroup. The query text is masked; the queryExecutionId in the response lets you fetch the SQL with GetQueryExecution</td></tr>
+          <tr><td><strong>GetObject</strong></td><td>S3, as a data event</td><td>A file read. Off by default and charged when on. Since February 2026 it can carry the caller's role id as source identity</td></tr>
+        </table>
+      </div>
+    </details>
+
+    <details class="card">
+      <summary><span class="mode live">Live</span>Joining the entries<span class="mini">2 min</span><span class="caret">▶</span></summary>
+      <div class="body">
+        <p>The Lake Formation guide documents one join: each S3 GetObject call corresponds to a GetDataAccess call, and the IAM role identifier links the two. Before February 2026 the S3 entry showed only the registration role. To get the caller's role id into the S3 entry's source identity, set the data lake parameter <code>SET_SOURCE_IDENTITY</code> to true and allow <code>sts:SetSourceIdentity</code> in the registration role's trust policy.</p>
+        <p>What the pages read for this session do not document is an Athena query id inside the GetDataAccess entry. Joining an Athena query to its credential request therefore means matching principal and time, which is good evidence and not proof. Say so in an audit rather than imply a key that is not there.</p>
+      </div>
+    </details>
+
+    <details class="card">
+      <summary><span class="mode self">Self-study</span>Two traps in the trail<span class="mini">2 min</span><span class="caret">▶</span></summary>
+      <div class="body">
+        <p>Amazon Redshift federated catalogs in the Glue Data Catalog do not generate GetDataAccess events; for those, watch GetTable and BatchGetTable. And query history in Athena exposes full query strings to anyone who can read the workgroup's history, so the SQL that CloudTrail hides may be readable elsewhere: align workgroup membership with Lake Formation grants, as session 4 set up.</p>
+      </div>
+    </details>
+
+    <div class="callout example">
+      <span class="ex-pill">Real world</span>
+      <p><strong>The admin's self-grant is in the log.</strong> AWS's CloudTrail page for Lake Formation shows a GrantPermissions entry naming the user who granted the permission and the principal it was granted to. Session 1's administrator, who starts with no SELECT, cannot read customers without producing exactly such an entry with itself on both sides. That is the strongest single control in the chapter: not that the admin cannot read, but that it cannot read quietly.</p>
+    </div>
+  </section>
+
+  <section class="section" id="part-2">
+    <div class="section-kicker">
+      <span class="klabel">Part 2 · covers what an audit trail can and cannot prove</span>
+      <h2>What a log can prove</h2>
+      <span class="tag concept">5 min live</span>
+    </div>
+    <p class="lede">A log records requests, not results. CloudTrail can show that the support app was given credentials to read the customers location at 10:02, and who granted it access in March. It cannot show which rows and columns Athena returned, because the filtering happens inside the engine. That is why an audit needs two things side by side: the trail, and a statement of effective permissions per persona, computed from every grant together. The second half is what the bench does.</p>
+
+    <figure class="zoomable">
+      <svg viewBox="0 0 880 290" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Two panels. The trail can show: who granted what to whom and when; which principal was given credentials for a location, and when; that a query ran, with its SQL on request; a direct S3 read, if S3 data events are on. The trail cannot show: which rows and columns came back; a direct S3 read, if data events are off; a query id inside GetDataAccess; what all of a persona's grants add up to.">
+        <defs>
+          <filter id="w6bSk" x="-3%" y="-3%" width="106%" height="106%"><feTurbulence type="fractalNoise" baseFrequency="0.02" numOctaves="2" seed="67" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="2.4" xChannelSelector="R" yChannelSelector="G"/></filter>
+        </defs>
+        <style>
+          .w6bH { font: 800 13px Inter, sans-serif; fill: #1A2925; }
+          .w6bL { font: 400 12px Inter, sans-serif; fill: #1A2925; }
+          .w6bA { font: 700 11px Inter, sans-serif; fill: #4F796E; }
+          .w6bB { font: 800 12px Inter, sans-serif; fill: #6B3C00; }
+          .w6bN { font: 400 12px Inter, sans-serif; fill: #4D605A; }
+        </style>
+
+        <text class="w6bA" x="30" y="30">REQUESTS ARE LOGGED; RESULTS ARE NOT</text>
+
+        <g filter="url(#w6bSk)" fill="none" stroke="#1A2925" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="30" y="48" width="400" height="190" rx="12" transform="rotate(-0.4 230 143)" fill="#EDF5F2"/>
+          <rect x="450" y="48" width="400" height="190" rx="12" transform="rotate(0.4 650 143)" fill="#FFFFFF" stroke-dasharray="7 5"/>
+          <path d="M50 102 L58 102"/><path d="M50 132 L58 132"/><path d="M50 162 L58 162"/><path d="M50 192 L58 192"/>
+          <path d="M470 102 L478 102"/><path d="M470 132 L478 132"/><path d="M470 162 L478 162"/><path d="M470 192 L478 192"/>
+        </g>
+
+        <text class="w6bH" x="50" y="76">The trail can show</text>
+        <text class="w6bL" x="68" y="106">who granted what, to whom, and when</text>
+        <text class="w6bL" x="68" y="136">which principal got credentials, and when</text>
+        <text class="w6bL" x="68" y="166">that a query ran, with its SQL on request</text>
+        <text class="w6bL" x="68" y="196">a direct S3 read, if data events are on</text>
+
+        <text class="w6bH" x="470" y="76">The trail cannot show</text>
+        <text class="w6bB" x="488" y="106">which rows and columns came back</text>
+        <text class="w6bL" x="488" y="136">a direct S3 read, if data events are off</text>
+        <text class="w6bL" x="488" y="166">a query id inside GetDataAccess</text>
+        <text class="w6bL" x="488" y="196">what all of one persona's grants add up to</text>
+
+        <text class="w6bN" x="30" y="272">The right-hand column is answered by computing effective permissions, which is what the bench below does.</text>
+      </svg>
+      <figcaption>🔍 Click to zoom - pair the trail with a computed statement of what each persona can read; neither proves access on its own</figcaption>
+    </figure>
+
+    <details class="card">
+      <summary><span class="mode live">Live</span>An evidence pack for one persona<span class="mini">3 min</span><span class="caret">▶</span></summary>
+      <div class="body">
+        <table class="clean">
+          <tr><th>Question the auditor asks</th><th>Evidence</th></tr>
+          <tr><td>What could the support app read?</td><td>Effective permissions: every named grant, tag grant and data cell filter for its role, combined as a union. The bench's "Why" panel lists them per table</td></tr>
+          <tr><td>Who decided that, and when?</td><td>GrantPermissions and RevokePermissions entries for that principal</td></tr>
+          <tr><td>Did it actually read customers?</td><td>GetDataAccess entries with that lakeFormationPrincipal, and StartQueryExecution entries for its workgroup</td></tr>
+          <tr><td>Could it have gone round Lake Formation?</td><td>Its IAM policy (session 5), and S3 GetObject data events if they are on</td></tr>
+        </table>
+        <p>The vendor-neutral version of this, access reviews as a repeatable pipeline, is taught in <a href="https://phoebefu6.github.io/learn-data-access-control-with-phoebe/courses/a5-proof-not-promises.html">Learn Data Access Control, proof not promises</a>.</p>
+      </div>
+    </details>
+
+    <details class="card">
+      <summary><span class="mode self">Self-study</span>Why effective permissions, not grants<span class="mini">2 min</span><span class="caret">▶</span></summary>
+      <div class="body">
+        <p>Lake Formation evaluates a principal's permissions as the union of every grant. A list of grants reviewed one by one can look tidy while two of them together expose a column: a narrow filter beside a wide tag grant reads as the wide grant. Reviewing effective permissions, what each persona can read after the union, is the only review that sees this. The bench's break button is built on exactly that case.</p>
+      </div>
+    </details>
+
+    <div class="callout example">
+      <span class="ex-pill">Real world</span>
+      <p><strong>AWS says the query text is hidden on purpose.</strong> The Athena CloudTrail page shows <code>queryString</code> as <code>***OMITTED***</code> in StartQueryExecution and CreateNamedQuery entries, and points to GetQueryExecution for the SQL. The protection is real: a query's WHERE clause can contain a customer's name. It also means a trail alone cannot tell you what was asked without a second call that itself needs permission.</p>
+    </div>
+  </section>
+
+  <section class="section" id="part-3">
+    <div class="section-kicker">
+      <span class="klabel">Part 3 · covers how the access bench works</span>
+      <h2>Every cell accounted for</h2>
+      <span class="tag concept">5 min live</span>
+    </div>
+    <p class="lede">The bench takes a persona and a query, resolves every grant that persona holds, works out which cells it may read, runs the query on real rows, models the bytes Athena would scan, and checks the workgroup's limit. The rows are 3,000 orders, their 3,000 customers and 3,108 payment rows from the public Olist dataset. The rules are re-implemented from the documentation read for sessions 1 to 5; a Python reference computes the same numbers independently.</p>
+
+    <figure class="zoomable">
+      <svg viewBox="0 0 880 322" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="The bench in eight steps, in a snake. Persona and query; LF-Tags inherited from database to table to column, a lower level overriding; grants added up as a union of named, tag and filter grants; the allowed cells. Then, right to left: the query runs on the real rows; bytes read are modelled from the columns read and the partitions kept, and a row filter skips no file; the workgroup limit cancels a query over it, still billed; the result and its cost at 5 dollars per terabyte.">
+        <defs>
+          <filter id="w6cSk" x="-3%" y="-3%" width="106%" height="106%"><feTurbulence type="fractalNoise" baseFrequency="0.02" numOctaves="2" seed="71" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="2.4" xChannelSelector="R" yChannelSelector="G"/></filter>
+          <pattern id="w6cHc" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(-38)"><line x1="0" y1="0" x2="0" y2="7" stroke="#4F796E" stroke-width="1.4" opacity=".5"/></pattern>
+          <marker id="w6cAr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M1 1 L9 5 L1 9" fill="none" stroke="#1A2925" stroke-width="1.6" stroke-linecap="round"/></marker>
+        </defs>
+        <style>
+          .w6cH { font: 800 12px Inter, sans-serif; fill: #1A2925; }
+          .w6cS { font: 400 11px Inter, sans-serif; fill: #4D605A; }
+          .w6cB { font: 800 11px Inter, sans-serif; fill: #6B3C00; }
+          .w6cA { font: 700 11px Inter, sans-serif; fill: #4F796E; }
+          .w6cN { font: 400 12px Inter, sans-serif; fill: #4D605A; }
+        </style>
+
+        <text class="w6cA" x="30" y="30">WHAT THE BENCH DOES FOR ONE PERSONA AND ONE QUERY</text>
+
+        <g filter="url(#w6cSk)" fill="none" stroke="#1A2925" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="30" y="48" width="190" height="86" rx="12" transform="rotate(-0.5 125 91)" fill="#FFFFFF"/>
+          <rect x="240" y="48" width="190" height="86" rx="12" transform="rotate(0.4 335 91)" fill="#EDF5F2"/>
+          <rect x="450" y="48" width="190" height="86" rx="12" transform="rotate(-0.4 545 91)" fill="#F0B260"/>
+          <rect x="660" y="48" width="190" height="86" rx="12" transform="rotate(0.5 755 91)" fill="#EDF5F2"/>
+          <rect x="660" y="180" width="190" height="86" rx="12" transform="rotate(-0.4 755 223)" fill="url(#w6cHc)"/>
+          <rect x="450" y="180" width="190" height="86" rx="12" transform="rotate(0.4 545 223)" fill="#FFFFFF"/>
+          <rect x="240" y="180" width="190" height="86" rx="12" transform="rotate(-0.4 335 223)" fill="#FFFFFF"/>
+          <rect x="30" y="180" width="190" height="86" rx="12" transform="rotate(0.5 125 223)" fill="#EDF5F2"/>
+          <path d="M224 91 L236 91" marker-end="url(#w6cAr)"/>
+          <path d="M434 91 L446 91" marker-end="url(#w6cAr)"/>
+          <path d="M644 91 L656 91" marker-end="url(#w6cAr)"/>
+          <path d="M755 138 L755 176" marker-end="url(#w6cAr)"/>
+          <path d="M656 223 L644 223" marker-end="url(#w6cAr)"/>
+          <path d="M446 223 L434 223" marker-end="url(#w6cAr)"/>
+          <path d="M236 223 L224 223" marker-end="url(#w6cAr)"/>
+        </g>
+
+        <text class="w6cH" x="44" y="74">1 · Persona + query</text>
+        <text class="w6cS" x="44" y="94">one of 5 roles,</text>
+        <text class="w6cS" x="44" y="110">one of 8 queries</text>
+
+        <text class="w6cH" x="254" y="74">2 · LF-Tags, inherited</text>
+        <text class="w6cS" x="254" y="94">database, table, column;</text>
+        <text class="w6cS" x="254" y="110">lower level overrides</text>
+
+        <text class="w6cH" x="464" y="74">3 · Grants add up</text>
+        <text class="w6cB" x="464" y="94">named, tag and filter</text>
+        <text class="w6cB" x="464" y="110">grants: a union</text>
+
+        <text class="w6cH" x="674" y="74">4 · Allowed cells</text>
+        <text class="w6cS" x="674" y="94">the columns and rows</text>
+        <text class="w6cS" x="674" y="110">this persona may read</text>
+
+        <rect x="672" y="192" width="166" height="62" rx="8" fill="#FFFFFF"/>
+        <text class="w6cH" x="680" y="210">5 · Run on real rows</text>
+        <text class="w6cS" x="680" y="228">3,000 Olist orders,</text>
+        <text class="w6cS" x="680" y="244">in your browser</text>
+
+        <text class="w6cH" x="464" y="206">6 · Bytes (modelled)</text>
+        <text class="w6cS" x="464" y="226">columns read x partitions</text>
+        <text class="w6cS" x="464" y="242">kept; filters skip none</text>
+
+        <text class="w6cH" x="254" y="206">7 · Workgroup limit</text>
+        <text class="w6cS" x="254" y="226">over it: cancelled,</text>
+        <text class="w6cS" x="254" y="242">and still billed</text>
+
+        <text class="w6cH" x="44" y="206">8 · Result and cost</text>
+        <text class="w6cS" x="44" y="226">rows, columns removed,</text>
+        <text class="w6cS" x="44" y="242">$5.00 per TB scanned</text>
+
+        <text class="w6cN" x="30" y="300">Steps 2 to 5 are real computation on real rows. Step 6 is a stated model, labelled on the widget.</text>
+      </svg>
+      <figcaption>🔍 Click to zoom - access is computed cell by cell from every grant together; only the bytes and dollars are modelled</figcaption>
+    </figure>
+
+    <details class="card">
+      <summary><span class="mode live">Live</span>What is real and what is modelled<span class="mini">3 min</span><span class="caret">▶</span></summary>
+      <div class="body">
+        <table class="clean">
+          <tr><th>Part of the bench</th><th>Status</th></tr>
+          <tr><td>Orders, customers (city, zip prefix, state, region), payments</td><td><strong>Real rows</strong>, Olist, CC BY-NC-SA 4.0. Region is the official grouping of Brazilian states into five regions; the South is Parana, Santa Catarina and Rio Grande do Sul</td></tr>
+          <tr><td>Tag inheritance, expression matching, the union of grants, data cell filters, DESCRIBE without SELECT</td><td><strong>Re-implemented</strong> from the Lake Formation documentation, computed cell by cell</td></tr>
+          <tr><td>What Athena returns for SELECT * with excluded columns, and the error for a named excluded column</td><td><strong>Modelled:</strong> AWS states that only included columns can be queried, not the exact output; the bench removes them and fails a query that names one</td></tr>
+          <tr><td>Bytes scanned, the 100,000 production rows behind each sample row, the monthly query mix</td><td><strong>Constructed and modelled</strong>, stated on the widget</td></tr>
+          <tr><td>Price</td><td>$5.00 per TB scanned, rounded up to the MB, 10 MB minimum, read 2026-11-30 for US East (N. Virginia) and Asia Pacific (Singapore)</td></tr>
+        </table>
+      </div>
+    </details>
+
+    <details class="card">
+      <summary><span class="mode self">Self-study</span>The eight queries<span class="mini">2 min</span><span class="caret">▶</span></summary>
+      <div class="body">
+        <p>Customer list (<code>SELECT * FROM customers</code>), customers per zip prefix, revenue by month, late deliveries by state (a join), payment mix, everything in orders (<code>SELECT * FROM orders</code>), the support lookup for one month (a join on August 2018, the partition the WHERE keeps), and one month of orders. Each persona runs a fixed monthly mix of them; the support app's 3,000 lookups a month dominate the bill, because each lookup reads the whole customers table, which has no partition to skip.</p>
+      </div>
+    </details>
+
+    <div class="callout example">
+      <span class="ex-pill">Real world</span>
+      <p><strong>Filters are enforced by the engine, not by the storage.</strong> The permissions reference says it is the integrated service's responsibility to apply column filtering when processing a query, and that services fail closed. That is why a bench can compute access cell by cell: the decision is a rule applied to rows at read time, and the files in S3 are the same for every persona.</p>
+    </div>
+  </section>
+
+  <section class="section" id="demo-1">
+    <div class="section-kicker">
+      <span class="klabel">Build-along</span>
+      <h2>Climb the access ladder</h2>
+      <span class="tag demo">★ 22 min · everyone builds</span>
+    </div>
+    <p class="lede">The bench below runs Ironbark Freight's (Constructed Ironbark Freight example) access on real rows. Each rung adds one fix from sessions 1 to 4. Watch three counters at once: personal data values readable, queries denied or cancelled, and the modelled monthly cost. Then press the two dashed buttons that undo the work, and the dashed anti-lever that does the same work the slow way.</p>
+
+    <figure class="zoomable">
+      <svg viewBox="0 0 880 350" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Personal data values readable across the five personas, by rung, as the bench computes them: IAM only 30,000; grants by table 12,000; LF-Tags by sensitivity 6,000; data cell filters 398; workgroup limits 398, with 80 runs a month cancelled.">
+        <defs>
+          <filter id="w6dSk" x="-3%" y="-3%" width="106%" height="106%"><feTurbulence type="fractalNoise" baseFrequency="0.02" numOctaves="2" seed="73" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="2.4" xChannelSelector="R" yChannelSelector="G"/></filter>
+        </defs>
+        <style>
+          .w6dR { font: 700 12px Inter, sans-serif; fill: #1A2925; }
+          .w6dW { font: 800 12px Inter, sans-serif; fill: #FFFFFF; }
+          .w6dV { font: 800 12px Inter, sans-serif; fill: #2B4A42; }
+          .w6dS { font: 400 11px Inter, sans-serif; fill: #4D605A; }
+          .w6dX { font: 600 11px Inter, sans-serif; fill: #FFFFFF; }
+          .w6dA { font: 700 11px Inter, sans-serif; fill: #4F796E; }
+          .w6dN { font: 400 12px Inter, sans-serif; fill: #4D605A; }
+        </style>
+
+        <text class="w6dA" x="30" y="30">PERSONAL DATA VALUES READABLE, ALL FIVE PERSONAS (COMPUTED ON THE BENCH)</text>
+
+        <g filter="url(#w6dSk)" fill="none" stroke="#1A2925" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="260" y="55" width="480" height="30" rx="6" fill="#4F796E"/>
+          <rect x="260" y="107" width="192" height="30" rx="6" fill="#4F796E"/>
+          <rect x="260" y="159" width="96" height="30" rx="6" fill="#4F796E"/>
+          <rect x="260" y="211" width="7" height="30" rx="2" fill="#F0B260"/>
+          <rect x="260" y="263" width="7" height="30" rx="2" fill="#F0B260"/>
+        </g>
+
+        <text class="w6dR" x="240" y="75" text-anchor="end">1 · IAM only</text>
+        <text class="w6dR" x="240" y="127" text-anchor="end">2 · Grants by table</text>
+        <text class="w6dR" x="240" y="179" text-anchor="end">3 · LF-Tags by sensitivity</text>
+        <text class="w6dR" x="240" y="231" text-anchor="end">4 · Data cell filters</text>
+        <text class="w6dR" x="240" y="283" text-anchor="end">5 · Workgroup limits</text>
+
+        <text class="w6dW" x="274" y="75">30,000</text>
+        <text class="w6dX" x="346" y="75">everyone reads every city and zip</text>
+        <text class="w6dW" x="274" y="127">12,000</text>
+        <text class="w6dS" x="464" y="127">ops and the support app</text>
+        <text class="w6dW" x="274" y="179">6,000</text>
+        <text class="w6dS" x="368" y="179">the support app only</text>
+        <text class="w6dV" x="279" y="231">398</text>
+        <text class="w6dS" x="312" y="231">South-region cities for the support app</text>
+        <text class="w6dV" x="279" y="283">398</text>
+        <text class="w6dS" x="312" y="283">same access; 80 runs a month cancelled</text>
+
+        <text class="w6dN" x="30" y="330">Of 30,000 if all five read everything: 3,000 customers, two personal columns, five personas.</text>
+      </svg>
+      <figcaption>🔍 Click to zoom - each rung removes a different kind of over-grant; the last rung changes cost, not access</figcaption>
+    </figure>
+
+    <div class="lfa-bench" data-mode="full" data-rung="iam"></div>
+
+    <div class="steps">
+      <div class="step">
+        <p><strong>Start at "1 · IAM only, S3 read for everyone".</strong> The headline reads 30,000 personal data values readable; every persona reads 6,000. Nothing is denied and nothing is cancelled. The modelled monthly cost is $113.50, and the bench shows 0 Lake Formation grants, because none exist.</p>
+      </div>
+      <div class="step">
+        <p><strong>Press "2 · LF grants by table".</strong> 12,000: the operations analyst and the support app each still read 6,000. Choose Data lake admin and Customer list: Access denied, the admin holds DESCRIBE, not SELECT. The scorecard shows 14 runs a month denied (the admin's 4 and the auditor's 10, for tables they were never granted), which are not billed. 7 grants.</p>
+      </div>
+      <div class="step">
+        <p><strong>Press "3 · LF-Tags by sensitivity".</strong> 6,000, all of it the support app's. The operations analyst drops to 0 without anyone naming a column: the city and zip columns carry sensitivity=pii and its grant asks for public or internal. The grant count reads 4, plus 71 tag assignments across the 40-table catalog.</p>
+      </div>
+      <div class="step">
+        <p><strong>Press "4 · Data cell filters for the support app".</strong> 398: South-region cities only, zip 0. Choose Customer-support app and Customers per zip prefix: the query fails, the column is not permitted. Now look at the cost: $113.56, up from $112.69. The filter's region column is read too, and a row filter skips no file.</p>
+        <div class="prompt-box good"><span class="label">★ Step 4 · the support app's grants on customers, as the bench lists them</span>LF-Tag grant: domain in (customers) AND sensitivity in (public)
+   columns  customer_state, customer_region         rows  all rows
+data cell filter support_south_customers
+   columns  customer_id, customer_city, customer_state, customer_region
+   rows     customer_region = 'S'</div>
+      </div>
+      <div class="step">
+        <p><strong>Press "5 · Workgroup byte limits".</strong> Access is unchanged at 398. 80 runs a month are cancelled: every "Everything in orders" run, 20 for finance, 30 for operations, 30 for the support app. Choose Customer-support app and Everything in orders: cancelled against the 8 GB limit. Switch the query to Support lookup, one month: it runs, 6.98 GB, 19 rows. The bill falls only to $112.44, because a cancelled query is billed for what it scanned.</p>
+        <div class="prompt-box good"><span class="label">★ Step 5 · Ironbark Freight's access scorecard (computed on the bench)</span>RUNG                               PII VALUES   SUPPORT APP   DENIED   CANCELLED   MONTHLY   GRANTS
+1 IAM only, S3 read for everyone       30,000         6,000        0           0   $113.50   0
+2 LF grants by table                   12,000         6,000       14           0   $112.80   7
+3 LF-Tags by sensitivity                6,000         6,000       14           0   $112.69   4 + 71 tags
+4 Data cell filters, support app          398           398       14           0   $113.56   6 + 71 tags
+5 Workgroup byte limits                   398           398       14          80   $112.44   6 + 71 tags
+Anti-lever: by hand, 40 tables          6,000         6,000       14           0   $112.69   94</div>
+      </div>
+      <div class="step">
+        <p><strong>Press the dashed anti-lever, "grant by hand, table by table (40 tables)".</strong> Exposure is 6,000, exactly rung 3's, because the same intent is written per table. The grant count is 94 instead of 4. It carries an honest nuance: by hand, no tag is read, so the next step's mistake cannot happen here. The price is 94 column lists to keep correct, and one more for every new table and persona.</p>
+      </div>
+      <div class="step">
+        <p><strong>Go back to rung 4 and press the dashed "Break · tag customer_zip_prefix as public".</strong> The support app jumps from 398 to 3,398 and the bench names the column and the persona: it now reads customer_zip_prefix for 3,000 customers, every region, through its public tag grant. The operations analyst reads 3,000 too; the total is 6,398. The filter that excludes zip did nothing, because grants add up. On rung 2 the same break changes nothing, since no tag is read there. Press it again to switch it off.</p>
+      </div>
+      <div class="step">
+        <p><strong>On rung 5, press the dashed "Escape · support app keeps s3:GetObject".</strong> The support app reads 6,000 again: every city and zip, through a direct read of the Parquet files that Lake Formation never sees. This is session 5's finding, measured. In CloudTrail it would appear only as an S3 data event, and only if those were switched on.</p>
+        <div class="prompt-box good"><span class="label">★ Step 8 · the two breakages, against rung 4 and rung 5</span>RUN                                   SUPPORT APP   OPERATIONS   ALL PERSONAS
+Rung 4, as built                              398            0            398
+Rung 4 + zip tagged public                  3,398        3,000          6,398
+Rung 5, as built                              398            0            398
+Rung 5 + support keeps s3:GetObject         6,000            0          6,000</div>
+      </div>
+    </div>
+
+    <div class="callout tip">
+      <p><strong>Read which counter each fix moves.</strong> Grants and tags move exposure. Filters move exposure for one persona and raise the bytes a little. Limits move cancellations and barely move cost. The two breakages move exposure back up without touching any other counter, which is why a review that watches cost and denials alone would miss both.</p>
+    </div>
+  </section>
+
+  <section class="section" id="exercise">
+    <div class="section-kicker">
+      <span class="klabel">Homework</span>
+      <h2>After the last session</h2>
+      <span class="tag exercise">30 min</span>
+    </div>
+    <ol>
+      <li><strong>Write the evidence pack for one reader you know.</strong> Effective permissions, who granted them, whether they used them, and whether they could have gone round.</li>
+      <li><strong>Find the union in your own grants.</strong> One reader with two grants on the same table: write what the two add up to.</li>
+      <li><strong>Price your quietest runaway.</strong> One query that reads a whole table on a schedule: its bytes, its runs a month, and the limit that would have cancelled it.</li>
+      <li><strong>Decide on S3 data events.</strong> Two sentences: what they would show you that nothing else does, and what you would pay for them.</li>
+    </ol>
+  </section>
+
+  <section class="section" id="quiz">
+    <div class="section-kicker">
+      <span class="klabel">Check yourself</span>
+      <h2>Three questions</h2>
+    </div>
+    <p>Clear all three and session 6 gets stamped in your passport.</p>
+
+    <div class="quiz-q" data-answer="1">
+      <p class="qtext">1 · A StartQueryExecution entry in CloudTrail shows <code>queryString: ***OMITTED***</code>. How do you see what was asked?</p>
+      <button class="qopt" type="button">A · You cannot: Athena never keeps the SQL</button>
+      <button class="qopt" type="button">B · Call GetQueryExecution with the queryExecutionId from the entry's response elements</button>
+      <button class="qopt" type="button">C · Read it from the matching GetDataAccess entry</button>
+      <button class="qopt" type="button">D · Switch on S3 data events and read it there</button>
+      <p class="qwhy">The Athena CloudTrail page masks the query string and points to GetQueryExecution. GetDataAccess carries the principal and the requesting service, not the SQL.</p>
+    </div>
+
+    <div class="quiz-q" data-answer="2">
+      <p class="qtext">2 · On rung 4 the support app's filter excludes customer_zip_prefix. After the zip column is tagged public, the support app reads 3,000 zip values. Why did the filter not protect it?</p>
+      <button class="qopt" type="button">A · Data cell filters are ignored by Athena</button>
+      <button class="qopt" type="button">B · The filter's row expression was wrong</button>
+      <button class="qopt" type="button">C · Grants add up: the app's public tag grant now covers the zip column on every row, and a union is not narrowed by the filter</button>
+      <button class="qopt" type="button">D · Tagging a column public deletes every filter on its table</button>
+      <p class="qwhy">Lake Formation evaluates permissions as the union of all grants. The filter still excludes zip; the tag grant includes it. A cell either covers wins.</p>
+    </div>
+
+    <div class="quiz-q" data-answer="0">
+      <p class="qtext">3 · Workgroup limits cancel 80 runs a month, yet the modelled cost only falls from $113.56 to $112.44. What explains the small change?</p>
+      <button class="qopt" type="button">A · A cancelled query is billed for the data scanned before the cancel, so a per-query limit caps each runaway rather than refunding it</button>
+      <button class="qopt" type="button">B · Workgroup limits only send an alarm and never cancel</button>
+      <button class="qopt" type="button">C · Cancelled queries are free, so the bench is wrong</button>
+      <button class="qopt" type="button">D · Limits only apply to the primary workgroup</button>
+      <p class="qwhy">AWS charges cancelled queries for the data scanned up to the cancellation. The per-query limit cancels (the workgroup-wide limit is the one that only alerts); the saving comes later, when the team rewrites the query that kept hitting it.</p>
+    </div>
+
+    <p class="quiz-score"></p>
+  </section>
+
+  <section class="section" id="official">
+    <div class="section-kicker">
+      <span class="klabel">Sources covered</span>
+      <h2>What this session teaches, and where it came from</h2>
+    </div>
+    <div class="covered">
+      <div class="covered-row"><span class="status pill solid">✓</span><span class="name">Lake Formation Developer Guide: logging Lake Formation API calls using CloudTrail</span><span class="note">GrantPermissions fields, GetDataAccess and its additionalEventData, the S3 GetObject join on the role id, SET_SOURCE_IDENTITY (February 2026), Redshift federated catalogs; read at source 2026-11-30</span></div>
+      <div class="covered-row"><span class="status pill solid">✓</span><span class="name">Athena User Guide: log Athena API calls with CloudTrail</span><span class="note">StartQueryExecution logged, queryString masked, GetQueryExecution for the SQL; read at source 2026-11-30</span></div>
+      <div class="covered-row"><span class="status pill light">◐</span><span class="name">Joining an Athena query to its GetDataAccess entry</span><span class="note">No shared query id is documented in the pages read; taught as a gap, matched by principal and time</span></div>
+      <div class="covered-row"><span class="status pill solid">✓</span><span class="name">Lake Formation permissions reference and Athena pricing</span><span class="note">Union of grants, engine-side filtering, fail closed; $5.00 per TB, cancelled queries charged; read at source 2026-11-30</span></div>
+      <div class="covered-row"><span class="status pill light">◐</span><span class="name">The access bench</span><span class="note">Real Olist rows (CC BY-NC-SA 4.0); Lake Formation rules re-implemented from the docs; personas, grants, filters, workgroups, query mix and the bytes model constructed and labelled; Python reference agrees with the browser engine</span></div>
+      <div class="covered-row"><span class="status pill solid">✓</span><span class="name">Ironbark Freight</span><span class="note">Constructed example; no command or query on this page was run against AWS</span></div>
+    </div>
+    <p class="mono" style="margin-top:14px">Every fact on this page, and its verification tier, is recorded in the course's source map.</p>
+  </section>
+
+  <section class="cheat" id="cheatsheet">
+    <h3>Session 6 cheat sheet <span>· pin this</span></h3>
+    <div class="grid-2">
+      <div class="cheat-item"><b>GrantPermissions</b><span>Who granted what to whom. The admin's self-grant shows up here.</span></div>
+      <div class="cheat-item"><b>GetDataAccess</b><span>Logged when credentials are vended. requesterService, lakeFormationPrincipal.</span></div>
+      <div class="cheat-item"><b>StartQueryExecution</b><span>SQL masked. GetQueryExecution with the queryExecutionId returns it.</span></div>
+      <div class="cheat-item"><b>The join</b><span>S3 GetObject to GetDataAccess on the role id, opt-in since February 2026. No documented query id.</span></div>
+      <div class="cheat-item"><b>Logs show requests</b><span>Not rows returned. Pair the trail with computed effective permissions.</span></div>
+      <div class="cheat-item"><b>The ladder</b><span>30,000 to 12,000 to 6,000 to 398. A mis-tag: 6,398. An escape: support back to 6,000.</span></div>
+    </div>
+  </section>
+
+  <div class="callout next">
+    <span class="nx-pill">Where next</span>
+    <p>You can now say, for any Ironbark reader and query, what comes back, what it costs and what proves it. Elsewhere in the series: sharing these tables with another AWS account, deploying all of it through GitLab and Scalr, a data app on top, and an agent-ready platform. The foundation underneath, endpoints, roles and alarms, is <a href="https://phoebefu6.github.io/learn-aws-foundation-with-phoebe/">Learn AWS Foundation</a>.</p>
+  </div>
+
+  <footer class="pagefoot">
+    <span>Session 6 of 6 · learn-lake-formation-athena-with-phoebe · by Phoebe Fu &nbsp;·&nbsp; 📚 <a href="https://phoebefu6.github.io/learn-with-phoebe/">Learn with Phoebe ↗</a></span>
+    <span><a href="05-read-only-sql-roles-apps-cannot-escape.html">← Prev: Read-only SQL roles apps cannot escape</a> &nbsp;·&nbsp; <a href="../index.html">Course home</a></span>
+  </footer>
+
+</main>
+
+<script src="../assets/lfa-sample.js?v=1"></script>
+<script src="../assets/lfa-live.js?v=1"></script>
+<script src="../assets/app.js?v=2"></script>
+</body>
+</html>

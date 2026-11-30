@@ -1,0 +1,635 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<!-- social:start -->
+<meta name="description" content="Session 4 of 6. Athena workgroups as boundaries: who may use which one, a per-query byte limit that cancels a runaway query and still bills it, workgroup-wide limits that only raise an alarm, where results land and how they are encrypted, and the price per TB scanned.">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Learn with Phoebe">
+<meta property="og:title" content="Athena workgroups and byte limits - learn lake formation athena with phoebe">
+<meta property="og:description" content="Session 4 of 6. Two workgroups, two byte limits, and the honest arithmetic: a per-query limit caps each runaway query, it does not refund it.">
+<meta property="og:url" content="https://phoebefu6.github.io/learn-lake-formation-athena-with-phoebe/courses/04-athena-workgroups-and-byte-limits.html">
+<meta property="og:image" content="https://phoebefu6.github.io/learn-lake-formation-athena-with-phoebe/assets/og-cover.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Athena workgroups and byte limits - learn lake formation athena with phoebe">
+<meta name="twitter:description" content="Session 4 of 6. What does each query cost, and what stops a runaway one?">
+<meta name="twitter:image" content="https://phoebefu6.github.io/learn-lake-formation-athena-with-phoebe/assets/og-cover.png">
+<!-- social:end -->
+<title>Session 4 · Athena workgroups and byte limits - learn lake formation athena with phoebe</title>
+<link rel="stylesheet" href="../assets/style.css?v=4">
+</head>
+<body>
+
+<div class="toolbar">
+  <div class="wrap">
+    <span class="crumb"><a href="../index.html">learn-lake-formation-athena-with-phoebe</a> / Session 4 of 6</span>
+    <button class="btn" id="toggle-all" type="button">Expand all</button>
+    <button class="btn primary" id="zoom-toggle" type="button">Projector zoom: off</button>
+  </div>
+</div>
+
+<header class="masthead">
+  <div class="wrap">
+    <div class="eyebrow">Learn Lake Formation &amp; Governed Athena with Phoebe · Session 4 of 6</div>
+    <h1>Athena workgroups and <span class="accent">byte limits</span></h1>
+    <p class="sub">Session 3 settled who sees what: the support app now reads South-region customers, with a city and no zip code. The next question is money. Every Athena query is billed for the bytes it scans, and one careless SELECT on a wide table can cost more than a week of honest lookups. Tonight we put each kind of reader in its own workgroup, give each workgroup a per-query byte limit, and do the arithmetic honestly: what a limit stops, what it still bills, and what it only warns you about.</p>
+    <div class="chip-row">
+      <span class="chip level">🟠 Stretch</span>
+      <span class="chip audience">Data leaders and analysts who know SQL and the medallion layers</span>
+      <span class="chip audience">No AWS account needed: everything runs on the page</span>
+      <span class="chip time">45 min</span>
+    </div>
+    <div class="agenda">
+      <span class="a1" style="flex:1">0-3 · Welcome</span>
+      <span class="a2" style="flex:4">3-18 · Workgroups, limits, results</span>
+      <span class="a3" style="flex:5">18-40 · Build-along: two workgroups</span>
+      <span class="a4" style="flex:1">40-45 · Q&amp;A</span>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+
+  <section class="section" id="intro">
+    <div class="section-kicker">
+      <span class="klabel">Part 0</span>
+      <h2>Where we start</h2>
+    </div>
+    <p class="lede">Three sessions of grants, tags and data cell filters answered the first half of the running question: for this person or app, running this query, what comes back. Tonight is the second half: what does it cost, and what stops a runaway one. Lake Formation has nothing to say about cost. Athena does, through workgroups: a named boundary that carries its own members, results location, query history and byte limits. How pay-per-byte billing works in general is taught in <a href="https://phoebefu6.github.io/learn-aws-with-phoebe/courses/b4-athena-pay-per-byte.html">Learn AWS, deep dive 4</a>; here we use it, and spend the time on the controls.</p>
+
+    <div class="legend">
+      <span class="pill">🎫 Clear all three quiz questions to stamp your passport</span>
+      <span class="pill">Live = presented in the 45 minutes</span>
+      <span class="pill">Self-study = the full depth, after class</span>
+      <span class="pill">★ Build-along = do it yourself, in the page</span>
+    </div>
+
+    <div class="callout win">
+      <p><strong>★ What you walk out with tonight.</strong> Two workgroup configurations for Ironbark Freight, one for analysts and one for the support app, with a per-query limit each, an IAM statement that scopes the app to its workgroup, and a monthly bill per persona computed with and without limits. You will also know which line of that bill no limit can fix.</p>
+    </div>
+  </section>
+
+  <section class="section" id="part-1">
+    <div class="section-kicker">
+      <span class="klabel">Part 1 · covers workgroups, the primary workgroup and scoping a role to one</span>
+      <h2>A workgroup is a boundary</h2>
+      <span class="tag concept">5 min live</span>
+    </div>
+    <p class="lede">The AWS documentation says workgroups separate workloads, control team access, enforce configuration, and track query metrics and costs. A workgroup is also an IAM resource with its own ARN, so a policy can say which roles may run queries in it. Every account starts with one, called primary. It cannot be deleted, and by default every authenticated user may use it. That last sentence is why a workgroup design is only as good as the policies around it.</p>
+
+    <figure class="zoomable">
+      <svg viewBox="0 0 880 348" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Ironbark's workgroups, constructed. wg-analysts holds the finance and operations analysts with a 12 GB per-query limit. wg-support-app holds the support app with 8 GB. wg-audit holds the external auditor with 5 GB. wg-lake-admin holds the data lake admin with 5 GB. Each has its own results prefix and its own query history. Below them, primary has no per-query limit, cannot be deleted, and is open to every authenticated user by default.">
+        <defs>
+          <filter id="w4aSk" x="-3%" y="-3%" width="106%" height="106%"><feTurbulence type="fractalNoise" baseFrequency="0.02" numOctaves="2" seed="41" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="2.4" xChannelSelector="R" yChannelSelector="G"/></filter>
+        </defs>
+        <style>
+          .w4aH { font: 800 12px Inter, sans-serif; fill: #1A2925; }
+          .w4aL { font: 600 12px Inter, sans-serif; fill: #1A2925; }
+          .w4aS { font: 400 11px Inter, sans-serif; fill: #4D605A; }
+          .w4aA { font: 700 11px Inter, sans-serif; fill: #4F796E; }
+          .w4aB { font: 800 11px Inter, sans-serif; fill: #6B3C00; }
+          .w4aN { font: 400 12px Inter, sans-serif; fill: #4D605A; }
+        </style>
+
+        <text class="w4aA" x="30" y="30">IRONBARK'S WORKGROUPS (CONSTRUCTED): ONE BOUNDARY PER KIND OF READER</text>
+
+        <g filter="url(#w4aSk)" fill="none" stroke="#1A2925" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="30" y="48" width="190" height="152" rx="12" transform="rotate(-0.5 125 124)" fill="#FFFFFF"/>
+          <rect x="240" y="48" width="190" height="152" rx="12" transform="rotate(0.4 335 124)" fill="#FFFFFF"/>
+          <rect x="450" y="48" width="190" height="152" rx="12" transform="rotate(-0.3 545 124)" fill="#FFFFFF"/>
+          <rect x="660" y="48" width="190" height="152" rx="12" transform="rotate(0.5 755 124)" fill="#FFFFFF"/>
+          <rect x="42" y="120" width="166" height="26" rx="7" transform="rotate(1.2 125 133)" fill="#EDF5F2"/>
+          <rect x="252" y="120" width="166" height="26" rx="7" transform="rotate(-1 335 133)" fill="#EDF5F2"/>
+          <rect x="462" y="120" width="166" height="26" rx="7" transform="rotate(0.8 545 133)" fill="#EDF5F2"/>
+          <rect x="672" y="120" width="166" height="26" rx="7" transform="rotate(-1.4 755 133)" fill="#EDF5F2"/>
+          <rect x="30" y="226" width="820" height="72" rx="12" transform="rotate(0.2 440 262)" fill="#F0B260"/>
+        </g>
+
+        <text class="w4aH" x="44" y="74">wg-analysts</text>
+        <text class="w4aS" x="44" y="94">members</text>
+        <text class="w4aL" x="44" y="110">finance, operations</text>
+        <text class="w4aL" x="54" y="138">12 GB per query</text>
+        <text class="w4aS" x="44" y="170">own results prefix</text>
+        <text class="w4aS" x="44" y="188">own query history</text>
+
+        <text class="w4aH" x="254" y="74">wg-support-app</text>
+        <text class="w4aS" x="254" y="94">members</text>
+        <text class="w4aL" x="254" y="110">support app</text>
+        <text class="w4aL" x="264" y="138">8 GB per query</text>
+        <text class="w4aS" x="254" y="170">own results prefix</text>
+        <text class="w4aS" x="254" y="188">own query history</text>
+
+        <text class="w4aH" x="464" y="74">wg-audit</text>
+        <text class="w4aS" x="464" y="94">members</text>
+        <text class="w4aL" x="464" y="110">external auditor</text>
+        <text class="w4aL" x="474" y="138">5 GB per query</text>
+        <text class="w4aS" x="464" y="170">own results prefix</text>
+        <text class="w4aS" x="464" y="188">own query history</text>
+
+        <text class="w4aH" x="674" y="74">wg-lake-admin</text>
+        <text class="w4aS" x="674" y="94">members</text>
+        <text class="w4aL" x="674" y="110">data lake admin</text>
+        <text class="w4aL" x="684" y="138">5 GB per query</text>
+        <text class="w4aS" x="674" y="170">own results prefix</text>
+        <text class="w4aS" x="674" y="188">own query history</text>
+
+        <text class="w4aH" x="46" y="252">primary</text>
+        <text class="w4aB" x="46" y="272">no per-query limit · cannot be deleted · every authenticated user may use it by default</text>
+        <text class="w4aB" x="46" y="289">a role allowed only wg-support-app is not kept out of primary unless a policy says so</text>
+
+        <text class="w4aN" x="30" y="326">Everyone in a workgroup sees its full query strings in history: match membership to Lake Formation grants.</text>
+      </svg>
+      <figcaption>🔍 Click to zoom - four designed boundaries, each with its own limit, results and history, and one open default underneath them</figcaption>
+    </figure>
+
+    <details class="card" open>
+      <summary><span class="mode live">Live</span>What a workgroup separates and enforces<span class="mini">2 min</span><span class="caret">▶</span></summary>
+      <div class="body">
+        <table class="clean">
+          <tr><th>A workgroup has</th><th>What the AWS documentation says</th><th>Ironbark Freight (constructed)</th></tr>
+          <tr><td><strong>Members</strong></td><td>It acts as an IAM resource, so identity-based policies control who can run queries in it</td><td>Only the support app's role may start queries in <code>wg-support-app</code></td></tr>
+          <tr><td><strong>Query history</strong></td><td>Each workgroup has its own query history and list of saved queries</td><td>Analysts never see the app's query strings, and the app never sees theirs</td></tr>
+          <tr><td><strong>Enforced settings</strong></td><td>Query results location, expected bucket owner, encryption, and control of objects written to the results bucket</td><td>One results prefix per workgroup, SSE_KMS on every one</td></tr>
+          <tr><td><strong>Metrics and limits</strong></td><td>The configuration also holds CloudWatch metrics publishing, the override flag and the data usage limits</td><td>A per-query limit on each of the four designed workgroups</td></tr>
+        </table>
+        <p>You can create up to 1,000 workgroups per Region in an account, so the limit on design is your patience, not AWS. Disabling a workgroup stops queries in it, which matters in Part 2.</p>
+      </div>
+    </details>
+
+    <details class="card">
+      <summary><span class="mode live">Live</span>Scoping a role to one workgroup<span class="mini">2 min</span><span class="caret">▶</span></summary>
+      <div class="body">
+        <p>A workgroup's ARN has the shape <code>arn:aws:athena:&lt;region&gt;:&lt;account&gt;:workgroup/&lt;name&gt;</code>. AWS's example policy allows <code>athena:StartQueryExecution</code> and <code>athena:StopQueryExecution</code> with Resource set to one workgroup ARN. Then the same page adds the sentence everyone skips: the example policy does not limit users to only this workgroup or deny access to other workgroups.</p>
+        <p>So an Allow on <code>wg-support-app</code> is not a fence. If anything else in the role's policies allows primary, or allows <code>workgroup/*</code>, the role can run queries there, under no limit. AWS goes further and recommends adding the primary workgroup to every user's policy as a fallback, in case the designated workgroup is deleted or disabled. That is a real trade: a fallback keeps people working, and it also hands them a workgroup with no per-query limit. Decide it on purpose. Policy syntax and explicit deny belong to <a href="https://phoebefu6.github.io/learn-aws-with-phoebe/courses/b2-iam-policies-as-code.html">Learn AWS, deep dive 2</a>; the full role design for the app is session 5.</p>
+      </div>
+    </details>
+
+    <details class="card">
+      <summary><span class="mode self">Self-study</span>Query history is shared inside a workgroup<span class="mini">2 min</span><span class="caret">▶</span></summary>
+      <div class="body">
+        <p>Lake Formation decides which rows a query returns. It does not decide who can read the text of someone else's query. The Athena documentation warns that query history exposes saved queries and complete query strings, and advises aligning workgroup membership with Lake Formation permissions. An analyst who filters on a value from a column a colleague may not read has put that value into a string the colleague can read, if both share a workgroup.</p>
+        <p>Ironbark keeps finance and operations together in <code>wg-analysts</code> as a written judgement (constructed): neither may read a customer's city or zip, so neither history carries those values. Payment figures can appear in finance's query strings, which the operations analyst, who holds no grant on payments, could read; Ironbark accepted that. If the judgement changes, the fix is a second workgroup, not a new grant.</p>
+      </div>
+    </details>
+
+    <div class="callout example">
+      <span class="ex-pill">Real world</span>
+      <p><strong>"We gave the app its own workgroup, so it is boxed in."</strong> The AWS example-policies page says plainly that allowing one workgroup does not deny the others, and the primary workgroup is open to every authenticated user by default. A team that builds a careful workgroup with an 8 GB limit, and leaves primary open to the same role, has built a door with a wall beside it missing. Check what the role can do in primary before you trust the limit.</p>
+    </div>
+  </section>
+
+  <section class="section" id="part-2">
+    <div class="section-kicker">
+      <span class="klabel">Part 2 · covers per-query and workgroup-wide data usage controls</span>
+      <h2>Cancel or alert: two kinds of limit</h2>
+      <span class="tag concept">5 min live</span>
+    </div>
+    <p class="lede">The AWS documentation says each workgroup can have only one per-query limit and several workgroup-wide limits. They sound like the same idea at two sizes. They are not. The per-query limit cancels: a query that would scan past it is stopped. The workgroup-wide limits only alert: they watch hourly or daily totals and raise an alarm, and queries are not automatically cancelled when a threshold is reached. Mixing the two up is how a team ends up surprised by a bill it thought was capped.</p>
+
+    <figure class="zoomable">
+      <svg viewBox="0 0 880 296" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Left panel, per query in wg-support-app with an 8 GB limit: the support lookup scans 6.98 GB and runs; Everything in orders would scan 13.36 GB, is cancelled at the 8 GB line and billed for 8.00 GB, 0.0391 dollars a run; the dashed part beyond the line was never scanned. Right panel, workgroup-wide daily total: the running total climbs through the day, crosses the threshold, and a CloudWatch alarm with an SNS notification fires; no query is cancelled.">
+        <defs>
+          <filter id="w4bSk" x="-3%" y="-3%" width="106%" height="106%"><feTurbulence type="fractalNoise" baseFrequency="0.02" numOctaves="2" seed="43" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="2.4" xChannelSelector="R" yChannelSelector="G"/></filter>
+          <pattern id="w4bHc" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(-38)"><line x1="0" y1="0" x2="0" y2="7" stroke="#4F796E" stroke-width="1.4" opacity=".5"/></pattern>
+        </defs>
+        <style>
+          .w4bH { font: 800 12px Inter, sans-serif; fill: #1A2925; }
+          .w4bL { font: 600 12px Inter, sans-serif; fill: #1A2925; }
+          .w4bS { font: 400 11px Inter, sans-serif; fill: #4D605A; }
+          .w4bA { font: 700 11px Inter, sans-serif; fill: #4F796E; }
+          .w4bB { font: 800 11px Inter, sans-serif; fill: #6B3C00; }
+          .w4bN { font: 400 12px Inter, sans-serif; fill: #4D605A; }
+        </style>
+
+        <text class="w4bA" x="30" y="30">BYTES SCANNED AGAINST TWO KINDS OF LIMIT (BYTES MODELLED)</text>
+
+        <g filter="url(#w4bSk)" fill="none" stroke="#1A2925" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="30" y="48" width="500" height="208" rx="12" transform="rotate(-0.3 280 152)" fill="#FFFFFF"/>
+          <rect x="550" y="48" width="300" height="208" rx="12" transform="rotate(0.4 700 152)" fill="#FFFFFF"/>
+          <rect x="50" y="112" width="199" height="20" rx="4" fill="url(#w4bHc)"/>
+          <rect x="50" y="170" width="229" height="22" rx="4" fill="#F0B260"/>
+          <rect x="279" y="170" width="153" height="22" rx="4" stroke-dasharray="5 5"/>
+          <path d="M279 102 L279 198" stroke-width="2.6"/>
+          <path d="M566 92 L566 196 L836 196"/>
+          <path d="M566 136 L836 136" stroke-dasharray="6 6"/>
+          <path d="M570 194 L610 188 L650 176 L690 160 L730 146 L760 128 L800 110 L830 100"/>
+          <circle cx="747" cy="136" r="7" fill="#F0B260"/>
+        </g>
+
+        <text class="w4bH" x="46" y="74">Per query · wg-support-app, 8 GB</text>
+        <text class="w4bA" x="287" y="98">8 GB limit</text>
+        <text class="w4bL" x="50" y="106">Support lookup</text>
+        <text class="w4bS" x="296" y="127">6.98 GB · ran</text>
+        <text class="w4bL" x="50" y="164">Everything in orders</text>
+        <text class="w4bS" x="442" y="186">13.36 GB</text>
+        <text class="w4bB" x="50" y="220">cancelled at the line · billed for 8.00 GB, $0.0391 a run</text>
+        <text class="w4bS" x="50" y="240">the dashed part was never scanned and never billed</text>
+
+        <text class="w4bH" x="566" y="74">Workgroup-wide · daily total</text>
+        <text class="w4bS" x="572" y="130">threshold</text>
+        <text class="w4bB" x="566" y="220">crossing rings a CloudWatch alarm + SNS</text>
+        <text class="w4bS" x="566" y="240">no query is cancelled; act on the alarm</text>
+
+        <text class="w4bN" x="30" y="282">A per-query limit stops one query at its line and still bills it. A workgroup limit only rings a bell.</text>
+      </svg>
+      <figcaption>🔍 Click to zoom - the per-query line cancels and bills what was scanned; the workgroup threshold only raises an alarm</figcaption>
+    </figure>
+
+    <details class="card">
+      <summary><span class="mode live">Live</span>The per-query limit cancels, and still bills<span class="mini">2 min</span><span class="caret">▶</span></summary>
+      <div class="body">
+        <table class="clean">
+          <tr><th>Question</th><th>What the AWS documentation says</th></tr>
+          <tr><td>What happens past the limit?</td><td>If any query in the workgroup exceeds the limit, it is cancelled</td></tr>
+          <tr><td>Can I make it alert instead?</td><td>No. Cancelling is the default action and the setting cannot be changed</td></tr>
+          <tr><td>Is a cancelled query billed?</td><td>Yes. Cancelled queries are charged according to Athena pricing, for the data scanned when the query is cancelled</td></tr>
+          <tr><td>Does it leave anything behind?</td><td>Possibly. Athena does not delete partial results from the S3 prefix where results are stored</td></tr>
+          <tr><td>Does it apply to every query?</td><td>Yes: one per-query limit per workgroup, and it applies to each query that runs in it</td></tr>
+        </table>
+        <p>Read the third row twice. A per-query limit is a ceiling on each mistake, not an eraser. The query that tries to read all of <code>orders</code> in <code>wg-support-app</code> still costs the price of 8 GB every time somebody runs it.</p>
+      </div>
+    </details>
+
+    <details class="card">
+      <summary><span class="mode live">Live</span>Workgroup-wide limits only alert<span class="mini">2 min</span><span class="caret">▶</span></summary>
+      <div class="body">
+        <p>A workgroup-wide limit is a threshold on the hourly or daily total of data scanned by every query in the workgroup. When the total crosses it, a CloudWatch alarm fires and can send an SNS notification. That is all it does by itself. To actually stop spend, someone or something must act on the alarm: the documentation names invoking a Lambda function, or disabling the workgroup to stop any further queries from running. How CloudWatch alarms work is taught in <a href="https://phoebefu6.github.io/learn-aws-foundation-with-phoebe/courses/06-cloudwatch-and-the-reachability-bench.html">Learn AWS Foundation, session 6</a>.</p>
+        <p>The two kinds of limit also miss each other. The documentation describes the case directly: concurrent queries can each stay under the per-query limit while their total exceeds the workgroup limit. Every query runs; the only result is an alarm.</p>
+      </div>
+    </details>
+
+    <details class="card">
+      <summary><span class="mode self">Self-study</span>Bounds, units and two kinds of megabyte<span class="mini">2 min</span><span class="caret">▶</span></summary>
+      <div class="body">
+        <p>In the console the per-query limit takes a value between 10 MB and 7 EB. In the API it is the field <code>BytesScannedCutoffPerQuery</code>, in bytes, with a minimum of 10,000,000: a decimal 10 MB. No maximum is stated on the API page.</p>
+        <p>The widget below, like <a href="https://phoebefu6.github.io/learn-aws-with-phoebe/courses/b4-athena-pay-per-byte.html">Learn AWS</a>, uses binary units: 1 MB is 2<sup>20</sup> bytes and 1 GB is 2<sup>30</sup>. So the support app's 8 GB limit is 8,589,934,592 bytes and the analysts' 12 GB is 12,884,901,888. When you write a byte count into a configuration, write the number you mean and say which kind of gigabyte it is, so a reviewer can check it against the decimal minimum.</p>
+      </div>
+    </details>
+
+    <div class="callout example">
+      <span class="ex-pill">Real world</span>
+      <p><strong>"We set a daily limit, so the bill is capped."</strong> It is not. The data usage controls page says queries are not automatically cancelled when a threshold is reached. A daily limit is a smoke detector, not a sprinkler: worth having, useless if nobody is on the other end of the SNS topic. If the workgroup must stop, wire the alarm to something that disables it, and test that the wire works.</p>
+    </div>
+  </section>
+
+  <section class="section" id="part-3">
+    <div class="section-kicker">
+      <span class="klabel">Part 3 · covers override client-side settings, results encryption and the price</span>
+      <h2>Results, encryption and the price</h2>
+      <span class="tag concept">5 min live</span>
+    </div>
+    <p class="lede">Every query writes its results somewhere, and that somewhere is outside Lake Formation: the documentation says results locations cannot be registered with it. So where results land, who can read them and how they are encrypted are workgroup decisions. The switch that makes those decisions stick is called Override client-side settings, and it is off by default. Then comes the price, which turns every byte in Part 2 into dollars.</p>
+
+    <figure class="zoomable">
+      <svg viewBox="0 0 880 352" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="The bill as a pipeline: columns read times partitions kept gives bytes scanned, rounded up to the megabyte with a 10 MB floor, times 5 dollars per TB. Below, a row filter on state still opens every file and reads the filter column, so it lowers rows returned but not bytes. A partition filter on one month skips the other files: one month of orders scans 0.88 GB against 13.36 GB for all of orders. Worked line: 8 GB cut off is 8,192 MB, 0.0391 dollars a run.">
+        <defs>
+          <filter id="w4cSk" x="-3%" y="-3%" width="106%" height="106%"><feTurbulence type="fractalNoise" baseFrequency="0.02" numOctaves="2" seed="47" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="2.4" xChannelSelector="R" yChannelSelector="G"/></filter>
+          <pattern id="w4cHc" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(-38)"><line x1="0" y1="0" x2="0" y2="7" stroke="#4F796E" stroke-width="1.4" opacity=".5"/></pattern>
+          <marker id="w4cAr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M1 1 L9 5 L1 9" fill="none" stroke="#1A2925" stroke-width="1.6" stroke-linecap="round"/></marker>
+        </defs>
+        <style>
+          .w4cH { font: 800 12px Inter, sans-serif; fill: #1A2925; }
+          .w4cS { font: 400 11px Inter, sans-serif; fill: #4D605A; }
+          .w4cA { font: 700 11px Inter, sans-serif; fill: #4F796E; }
+          .w4cB { font: 800 11px Inter, sans-serif; fill: #6B3C00; }
+          .w4cN { font: 400 12px Inter, sans-serif; fill: #4D605A; }
+        </style>
+
+        <text class="w4cA" x="30" y="32">HOW A QUERY BECOMES A BILL</text>
+
+        <g filter="url(#w4cSk)" fill="none" stroke="#1A2925" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="30" y="50" width="130" height="74" rx="10" transform="rotate(-0.6 95 87)" fill="#EDF5F2"/>
+          <rect x="180" y="50" width="160" height="74" rx="10" transform="rotate(0.5 260 87)" fill="#F0B260"/>
+          <rect x="360" y="50" width="140" height="74" rx="10" transform="rotate(-0.4 430 87)" fill="url(#w4cHc)"/>
+          <rect x="520" y="50" width="160" height="74" rx="10" transform="rotate(0.4 600 87)" fill="#FFFFFF"/>
+          <rect x="700" y="50" width="150" height="74" rx="10" transform="rotate(-0.5 775 87)" fill="#FFFFFF"/>
+          <path d="M162 87 L176 87" marker-end="url(#w4cAr)"/>
+          <path d="M342 87 L356 87" marker-end="url(#w4cAr)"/>
+          <path d="M502 87 L516 87" marker-end="url(#w4cAr)"/>
+          <path d="M682 87 L696 87" marker-end="url(#w4cAr)"/>
+          <rect x="30" y="160" width="400" height="152" rx="12" transform="rotate(-0.3 230 236)" fill="#FFFFFF"/>
+          <rect x="450" y="160" width="400" height="152" rx="12" transform="rotate(0.3 650 236)" fill="#EDF5F2"/>
+          <rect x="46" y="200" width="52" height="36" rx="5" transform="rotate(-2 72 218)" fill="url(#w4cHc)"/>
+          <rect x="106" y="200" width="52" height="36" rx="5" transform="rotate(1.5 132 218)" fill="url(#w4cHc)"/>
+          <rect x="166" y="200" width="52" height="36" rx="5" transform="rotate(-1 192 218)" fill="url(#w4cHc)"/>
+          <rect x="226" y="200" width="52" height="36" rx="5" transform="rotate(2 252 218)" fill="url(#w4cHc)"/>
+          <rect x="286" y="200" width="52" height="36" rx="5" transform="rotate(-1.5 312 218)" fill="url(#w4cHc)"/>
+          <rect x="346" y="200" width="52" height="36" rx="5" transform="rotate(1 372 218)" fill="url(#w4cHc)"/>
+          <rect x="466" y="200" width="52" height="36" rx="5" transform="rotate(-2 492 218)" fill="url(#w4cHc)"/>
+          <rect x="526" y="200" width="52" height="36" rx="5" transform="rotate(1.5 552 218)" fill="#FFFFFF" stroke-dasharray="5 5"/>
+          <rect x="586" y="200" width="52" height="36" rx="5" transform="rotate(-1 612 218)" fill="#FFFFFF" stroke-dasharray="5 5"/>
+          <rect x="646" y="200" width="52" height="36" rx="5" transform="rotate(2 672 218)" fill="#FFFFFF" stroke-dasharray="5 5"/>
+          <rect x="706" y="200" width="52" height="36" rx="5" transform="rotate(-1.5 732 218)" fill="#FFFFFF" stroke-dasharray="5 5"/>
+          <rect x="766" y="200" width="52" height="36" rx="5" transform="rotate(1 792 218)" fill="#FFFFFF" stroke-dasharray="5 5"/>
+        </g>
+
+        <text class="w4cH" x="42" y="80">columns read</text>
+        <text class="w4cS" x="42" y="100">named in the SQL</text>
+        <text class="w4cH" x="194" y="80">x partitions kept</text>
+        <text class="w4cB" x="194" y="100">files WHERE keeps</text>
+        <rect x="370" y="66" width="120" height="42" rx="6" fill="#FFFFFF"/>
+        <text class="w4cH" x="378" y="82">bytes scanned</text>
+        <text class="w4cS" x="378" y="100">what is metered</text>
+        <text class="w4cH" x="532" y="80">round up to MB</text>
+        <text class="w4cS" x="532" y="100">10 MB floor per query</text>
+        <text class="w4cH" x="712" y="80">x $5.00 per TB</text>
+        <text class="w4cS" x="712" y="100">US East, Singapore</text>
+
+        <text class="w4cH" x="46" y="186">Row filter · state in the South</text>
+        <text class="w4cS" x="46" y="256">every file opened, filter column read too</text>
+        <text class="w4cB" x="46" y="276">fewer rows out, no fewer bytes in</text>
+        <text class="w4cS" x="46" y="296">rung 4 $113.56 vs rung 3 $112.69</text>
+
+        <text class="w4cH" x="466" y="186">Partition filter · one month</text>
+        <text class="w4cS" x="466" y="256">files outside the month never opened</text>
+        <text class="w4cB" x="466" y="276">One month of orders: 0.88 GB</text>
+        <text class="w4cS" x="466" y="296">Everything in orders: 13.36 GB</text>
+
+        <text class="w4cN" x="30" y="336">Worked: 8 GB cut off = 8,192 MB billed x $5.00 per TB = $0.0391 a run (bytes modelled).</text>
+      </svg>
+      <figcaption>🔍 Click to zoom - only columns and partitions change the bytes; a row filter changes what you see, not what you pay</figcaption>
+    </figure>
+
+    <details class="card">
+      <summary><span class="mode live">Live</span>Override client-side settings, and one thing nobody documents<span class="mini">2 min</span><span class="caret">▶</span></summary>
+      <div class="body">
+        <p>When Override client-side settings is on, the AWS documentation says workgroup settings override any client-side settings for a query from the console, the API, or the JDBC and ODBC drivers. The settings covered are the results location, expected bucket owner, encryption and object control. The override is silent: a query that asks for a different results location still runs, and the workgroup's location is used. When the option is off, which is the default, the client's settings win, and the workgroup's apply only where the client set nothing. In the API the flag is <code>EnforceWorkGroupConfiguration</code>.</p>
+        <p>Now the honest gap. The override page lists those four settings and does not mention the bytes-scanned limit. The data usage page says the per-query limit applies to each query that runs in the workgroup, and states no dependency on override. Neither page says whether override has any effect on the per-query limit. Do not tell anyone "you must turn on override for the limit to work": the documentation does not say that. Ironbark turns override on for its own reason, to pin the results location and encryption, and treats the question about the limit as unknown.</p>
+      </div>
+    </details>
+
+    <details class="card">
+      <summary><span class="mode live">Live</span>Where results land, and how they are encrypted<span class="mini">2 min</span><span class="caret">▶</span></summary>
+      <div class="body">
+        <table class="clean">
+          <tr><th>Setting</th><th>What the AWS documentation says</th></tr>
+          <tr><td><strong>Results location</strong></td><td>Must come from the workgroup or the query; if neither is set, Athena errors that no output location is provided</td></tr>
+          <tr><td><strong>Encryption types</strong></td><td>SSE_S3, SSE_KMS, CSE_KMS. Of the three, CSE_KMS offers the highest level and SSE_S3 the lowest. Only symmetric KMS keys are supported</td></tr>
+          <tr><td><strong>Minimum encryption</strong></td><td>Basic is SSE_S3, intermediate SSE_KMS, advanced CSE_KMS; users may pick that level or higher. It works only when override is off; with override on, the workgroup's encryption wins anyway</td></tr>
+          <tr><td><strong>Managed query results</strong></td><td>Athena stores results without a bucket of yours, at no cost, for 24 hours, then deletes them. No console download over 200 MB, and no query result reuse</td></tr>
+        </table>
+        <p>The line that ties this to Lake Formation: results locations cannot be registered with it, so unless IAM limits access, Athena users can read result files for data they hold no Lake Formation permission on. A results prefix per workgroup, with IAM on that prefix, is how Ironbark keeps the support app's results away from the analysts. Session 5 treats the results bucket as the side door it is.</p>
+      </div>
+    </details>
+
+    <details class="card">
+      <summary><span class="mode self">Self-study</span>The price, read on 2026-11-30<span class="mini">2 min</span><span class="caret">▶</span></summary>
+      <div class="body">
+        <p>Read from the Athena pricing page on 2026-11-30: SQL queries cost $5.00 per TB scanned, the same in US East (N. Virginia) and in Asia Pacific (Singapore), where Ironbark runs. Bytes are rounded up to the nearest megabyte, with a 10 MB minimum per query. DDL statements and failed queries are free. Cancelled queries are billed for the data scanned when they were cancelled, which is the sentence the whole of Part 2 rests on.</p>
+        <p>On savings from compression, partitioning and columnar formats, AWS's two pages say different things: the pricing page says you can save up to 90%, the FAQ says 30% to 90%. Both are AWS; neither gives the conditions behind its range, so quote whichever one you quote with its source, and measure your own tables. The pricing page's own worked example: 3 TB of uncompressed text costs $15, the same data compressed 3:1 with GZIP costs $5, and as Parquet reading one of four columns it is 0.25 TB, $1.25. The general mechanics live in <a href="https://phoebefu6.github.io/learn-aws-with-phoebe/courses/b4-athena-pay-per-byte.html">deep dive 4</a>.</p>
+      </div>
+    </details>
+
+    <div class="callout example">
+      <span class="ex-pill">Real world</span>
+      <p><strong>The $15 that became $1.25.</strong> AWS's pricing page walks one 3 TB dataset from $15 a scan to $1.25, without a single limit, a single grant or a single workgroup: compression took a third, columnar storage and reading one column in four took the rest. Keep that next to tonight's build-along. Limits catch mistakes; layout is what makes the honest queries cheap.</p>
+    </div>
+  </section>
+
+  <section class="section" id="demo-1">
+    <div class="section-kicker">
+      <span class="klabel">Build-along</span>
+      <h2>Set limits for an analyst and an app workgroup</h2>
+      <span class="tag demo">★ 22 min · everyone builds</span>
+    </div>
+    <p class="lede">The Constructed Ironbark Freight example gets two workgroups tonight: <code>wg-analysts</code> for the finance and operations analysts with a 12 GB per-query limit, and <code>wg-support-app</code> for the support app with 8 GB. You will read the configurations, scope the app's role to its workgroup, then run every persona's monthly query mix on the widget with limits off and on. The widget runs on real Olist rows (CC BY-NC-SA 4.0); the personas, workgroups, query mix and the bytes model are constructed, and the permissions are the ones session 3 left in place.</p>
+
+    <figure class="zoomable">
+      <svg viewBox="0 0 880 320" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Two workgroup configurations side by side, illustrative JSON. wg-analysts: EnforceWorkGroupConfiguration true, BytesScannedCutoffPerQuery 12884901888 which is 12 GB, CloudWatch metrics on, results to the wg-analysts prefix with SSE_KMS. wg-support-app: the same shape with BytesScannedCutoffPerQuery 8589934592, 8 GB, and the wg-support-app prefix.">
+        <defs>
+          <filter id="w4dSk" x="-3%" y="-3%" width="106%" height="106%"><feTurbulence type="fractalNoise" baseFrequency="0.02" numOctaves="2" seed="53" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="2.4" xChannelSelector="R" yChannelSelector="G"/></filter>
+        </defs>
+        <style>
+          .w4dH { font: 800 12px Inter, sans-serif; fill: #1A2925; }
+          .w4dC { font: 400 11px ui-monospace, Menlo, monospace; fill: #1A2925; }
+          .w4dA { font: 700 11px Inter, sans-serif; fill: #4F796E; }
+          .w4dB { font: 800 11px Inter, sans-serif; fill: #6B3C00; }
+          .w4dN { font: 400 12px Inter, sans-serif; fill: #4D605A; }
+        </style>
+
+        <text class="w4dA" x="30" y="30">TWO WORKGROUP CONFIGURATIONS (ILLUSTRATIVE, NOT RUN AGAINST AWS)</text>
+
+        <g filter="url(#w4dSk)" fill="none" stroke="#1A2925" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="30" y="48" width="400" height="232" rx="12" transform="rotate(-0.3 230 164)" fill="#FFFFFF"/>
+          <rect x="450" y="48" width="400" height="232" rx="12" transform="rotate(0.3 650 164)" fill="#FFFFFF"/>
+          <rect x="40" y="101" width="310" height="19" rx="4" fill="#F0B260"/>
+          <rect x="460" y="101" width="310" height="19" rx="4" fill="#F0B260"/>
+        </g>
+
+        <text class="w4dH" x="46" y="74">wg-analysts · finance, operations</text>
+        <text class="w4dC" x="46" y="96">"EnforceWorkGroupConfiguration": true,</text>
+        <text class="w4dC" x="46" y="114">"BytesScannedCutoffPerQuery": 12884901888,</text>
+        <text class="w4dC" x="46" y="132">"PublishCloudWatchMetricsEnabled": true,</text>
+        <text class="w4dC" x="46" y="150">"ResultConfiguration": {</text>
+        <text class="w4dC" x="60" y="168">"OutputLocation":</text>
+        <text class="w4dC" x="74" y="186">"s3://RESULTS-BUCKET/wg-analysts/",</text>
+        <text class="w4dC" x="60" y="204">"EncryptionConfiguration":</text>
+        <text class="w4dC" x="74" y="222">{ "EncryptionOption": "SSE_KMS" }</text>
+        <text class="w4dC" x="46" y="240">}</text>
+        <text class="w4dB" x="46" y="266">12 GB = 12,884,901,888 bytes</text>
+
+        <text class="w4dH" x="466" y="74">wg-support-app · support app</text>
+        <text class="w4dC" x="466" y="96">"EnforceWorkGroupConfiguration": true,</text>
+        <text class="w4dC" x="466" y="114">"BytesScannedCutoffPerQuery": 8589934592,</text>
+        <text class="w4dC" x="466" y="132">"PublishCloudWatchMetricsEnabled": true,</text>
+        <text class="w4dC" x="466" y="150">"ResultConfiguration": {</text>
+        <text class="w4dC" x="480" y="168">"OutputLocation":</text>
+        <text class="w4dC" x="494" y="186">"s3://RESULTS-BUCKET/wg-support-app/",</text>
+        <text class="w4dC" x="480" y="204">"EncryptionConfiguration":</text>
+        <text class="w4dC" x="494" y="222">{ "EncryptionOption": "SSE_KMS" }</text>
+        <text class="w4dC" x="466" y="240">}</text>
+        <text class="w4dB" x="466" y="266">8 GB = 8,589,934,592 bytes</text>
+
+        <text class="w4dN" x="30" y="304">RESULTS-BUCKET = ironbark-athena-results-apsoutheast1-111122223333 (constructed)</text>
+      </svg>
+      <figcaption>🔍 Click to zoom - the two workgroups differ by one number and one prefix; the number is in bytes, so write it in bytes</figcaption>
+    </figure>
+
+    <div class="steps">
+      <div class="step">
+        <p><strong>Create the two workgroups.</strong> Read the command for the support app; the analysts' one differs only in name, prefix and the cutoff (12,884,901,888). The cutoff is in bytes. 8 GB here is 8 x 2<sup>30</sup> = 8,589,934,592 bytes, binary units, the same convention the widget and Learn AWS use (1 MB = 2<sup>20</sup> bytes). Override is on to pin the results prefix and encryption, not because the limit needs it: the documentation does not say either way.</p>
+        <div class="prompt-box good"><span class="label">★ Step 1 · create wg-support-app, illustrative (not run against AWS)</span>aws athena create-work-group \
+  --region ap-southeast-1 \
+  --name wg-support-app \
+  --description "Customer-support app only, 8 GB per query" \
+  --configuration 'EnforceWorkGroupConfiguration=true,BytesScannedCutoffPerQuery=8589934592,PublishCloudWatchMetricsEnabled=true,ResultConfiguration={OutputLocation=s3://ironbark-athena-results-apsoutheast1-111122223333/wg-support-app/,EncryptionConfiguration={EncryptionOption=SSE_KMS,KmsKey=alias/ironbark-athena-results}}'
+
+# KMS key alias is constructed. wg-analysts: same shape,
+# BytesScannedCutoffPerQuery=12884901888, prefix .../wg-analysts/</div>
+      </div>
+      <div class="step">
+        <p><strong>Scope the app's role to its workgroup.</strong> This mirrors AWS's own example: start and stop queries, on one workgroup ARN. Then say out loud what it does not do. It does not deny primary or any other workgroup; if another statement allows them, the app can still run there with no per-query limit. Whether to add primary as AWS's recommended fallback, or to deny it explicitly, is a decision session 5 makes for the app's whole role. Syntax: <a href="https://phoebefu6.github.io/learn-aws-with-phoebe/courses/b2-iam-policies-as-code.html">Learn AWS, deep dive 2</a>.</p>
+        <div class="prompt-box good"><span class="label">★ Step 2 · the support app's workgroup statement, illustrative (not run against AWS)</span>{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "RunQueriesInOwnWorkgroup",
+      "Effect": "Allow",
+      "Action": [
+        "athena:StartQueryExecution",
+        "athena:StopQueryExecution"
+      ],
+      "Resource": "arn:aws:athena:ap-southeast-1:111122223333:workgroup/wg-support-app"
+    }
+  ]
+}</div>
+      </div>
+      <div class="step">
+        <p><strong>Run each persona's month on the widget.</strong> Pick a persona, read the table, then press "Workgroup limits" to switch from no limit to the persona's workgroup limit. Each row is one query: modelled bytes scanned, whether it ran, was cancelled or was denied, cost per run to four decimals, runs a month, and the monthly line. Start with the operations analyst, then the support app, finance and the auditor.</p>
+        <div class="lfa-bench" data-mode="bytes"></div>
+        <div class="prompt-box good"><span class="label">★ Step 3 · what the widget prints (computed on the widget; bytes and query mix modelled, rows real)</span>OPERATIONS ANALYST
+  limits off (primary, no per-query limit)
+    Customer list              4.89 GB   $0.0239  x 10
+    Late deliveries by state  10.76 GB   $0.0525  x 90   = $4.73
+    Everything in orders      13.36 GB   $0.0652  x 30   = $1.96
+    One month of orders        0.88 GB   $0.0043  x 60
+    monthly $7.18, 0 runs cancelled
+  limits on (wg-analysts, 12 GB)
+    Everything in orders      cancelled, billed 12.00 GB  $0.0586  x 30 = $1.76
+    Late deliveries by state  still runs at 10.76 GB
+    monthly $6.98, 30 runs cancelled
+
+CUSTOMER-SUPPORT APP
+  limits off
+    Support lookup, one month  6.98 GB   $0.0341  x 3,000 = $102.25
+    Everything in orders      13.36 GB   $0.0652  x 30    = $1.96
+    monthly $104.21
+  limits on (wg-support-app, 8 GB)
+    Everything in orders      cancelled at 8.00 GB  $0.0391  x 30 = $1.17
+    Support lookup            runs
+    monthly $103.42, 30 runs cancelled
+
+FINANCE ANALYST
+  limits off  monthly $2.11
+  limits on   Everything in orders cancelled at 12 GB x 20, monthly $1.98, 20 cancelled
+
+EXTERNAL AUDITOR
+  Payment mix   1.16 GB  x 10, monthly $0.06 with or without limits
+  every other query denied (no grant): $0, not billed</div>
+      </div>
+      <div class="step">
+        <p><strong>Read the lesson in the numbers.</strong> The operations analyst's month falls from $7.18 to $6.98, only $0.20: each cancelled "Everything in orders" run is still billed for the 12 GB it scanned before the cancel. The per-query limit caps each runaway query; it does not refund it. Now look at the support app. Its bill is $104.21, and $102.25 of it is 3,000 lookups that each read the whole <code>customers</code> table at 6.98 GB, because there is no partition for the lookup to skip. No byte limit touches that line: every lookup is under 8 GB and does exactly what it was built to do. The fix is design, a partition the lookup can use or a cache in front of it, not a limit.</p>
+        <div class="prompt-box good"><span class="label">★ Step 4 · the support app's month, read as a decision (computed on the widget)</span>LINE                         MONTHLY   WHAT CHANGES IT
+Support lookup x 3,000       $102.25   design: a partition or a cache
+Everything in orders x 30     $1.96    an 8 GB limit: down to $1.17, still billed
+monthly, limits off         $104.21
+monthly, limits on          $103.42   30 runs cancelled</div>
+      </div>
+      <div class="step">
+        <p><strong>Add a workgroup-wide daily alert, and name what it does not do.</strong> The threshold and topic below are constructed. When the day's total crosses the threshold, a CloudWatch alarm notifies the SNS topic. No query is cancelled. If Ironbark wants the app stopped, the alarm has to trigger something that disables the workgroup, and someone has to own that runbook. Across all five personas, the bench's rung 5 in session 6 shows what tonight's limits buy: 80 runs a month cancelled, and a modelled bill of $112.44 against $113.56 on rung 4.</p>
+        <div class="prompt-box good"><span class="label">★ Step 5 · workgroup data usage alert for wg-support-app, illustrative (not run against AWS)</span>Workgroup            wg-support-app
+Alert type           workgroup-wide data usage (alert only)
+Threshold            1 TB of data scanned        (constructed)
+Period               1 day
+Notify               arn:aws:sns:ap-southeast-1:111122223333:ironbark-athena-spend   (constructed)
+On breach            CloudWatch alarm, SNS notification
+                     queries keep running: nothing is cancelled
+To stop spend        act on the alarm, e.g. Lambda that disables the workgroup</div>
+      </div>
+    </div>
+
+    <div class="callout tip">
+      <p><strong>Limits are a seatbelt, not a route.</strong> Tonight's limits saved $1.12 a month across five personas, because a cancelled query is billed for what it scanned. That is the right size of expectation: a per-query limit exists so that one bad query cannot cost a fortune, not to shrink the bill. The bill shrinks when queries read fewer columns and fewer partitions. The full cost bench across IAM and Athena is <a href="https://phoebefu6.github.io/learn-aws-with-phoebe/courses/b8-the-iam-and-cost-bench.html">Learn AWS, deep dive 8</a>.</p>
+    </div>
+  </section>
+
+  <section class="section" id="exercise">
+    <div class="section-kicker">
+      <span class="klabel">Homework</span>
+      <h2>Before session 5</h2>
+      <span class="tag exercise">30 min</span>
+    </div>
+    <ol>
+      <li><strong>Draw your workgroups.</strong> For a team you know, sketch the boxes: who is in each, what limit it carries, and whether any two groups with different data permissions share one query history.</li>
+      <li><strong>Find primary.</strong> Write down which roles could run a query in the primary workgroup today, and whether that is a fallback you chose or a default nobody changed.</li>
+      <li><strong>Do one bill by hand.</strong> Pick a query you run often. Estimate the columns it reads and the partitions it keeps, round to the megabyte, apply the 10 MB floor and $5.00 per TB. Then write the one change to the table layout that would cut it most.</li>
+      <li><strong>Trace an alarm to an action.</strong> If a workgroup-wide threshold fired tonight, who would get the SNS message, and what would they do in the next ten minutes? If the answer is "nobody", write what should happen.</li>
+    </ol>
+  </section>
+
+  <section class="section" id="quiz">
+    <div class="section-kicker">
+      <span class="klabel">Check yourself</span>
+      <h2>Three questions</h2>
+    </div>
+    <p>Clear all three and session 4 gets stamped in your passport.</p>
+
+    <div class="quiz-q" data-answer="3">
+      <p class="qtext">1 · The support app runs a query in <code>wg-support-app</code>, which has an 8 GB per-query limit. The query would scan 13.36 GB. What happens?</p>
+      <button class="qopt" type="button">A · It runs to the end, and an alarm is sent afterwards</button>
+      <button class="qopt" type="button">B · It is cancelled, and because it did not finish, it is not billed</button>
+      <button class="qopt" type="button">C · It runs, but the bill is capped at 8 GB</button>
+      <button class="qopt" type="button">D · It is cancelled when it passes the limit, and it is billed for the data scanned up to the cancel</button>
+      <p class="qwhy">A query that exceeds the per-query limit is cancelled, the action cannot be changed, and cancelled queries are billed for the data scanned when they are cancelled. Failed queries are free; cancelled ones are not.</p>
+    </div>
+
+    <div class="quiz-q" data-answer="1">
+      <p class="qtext">2 · A workgroup has a workgroup-wide daily limit of 1 TB with an SNS topic attached. By mid-afternoon the day's total has crossed it. What has the limit done?</p>
+      <button class="qopt" type="button">A · Cancelled every query since the total crossed 1 TB</button>
+      <button class="qopt" type="button">B · Raised a CloudWatch alarm and sent an SNS notification; queries keep running unless something acts on the alarm</button>
+      <button class="qopt" type="button">C · Disabled the workgroup automatically until midnight</button>
+      <button class="qopt" type="button">D · Lowered every query's per-query limit for the rest of the day</button>
+      <p class="qwhy">Workgroup-wide limits are thresholds on hourly or daily totals, implemented as CloudWatch alarms. Queries are not automatically cancelled. To stop spend you must act on the alarm, for example with Lambda or by disabling the workgroup.</p>
+    </div>
+
+    <div class="quiz-q" data-answer="2">
+      <p class="qtext">3 · The support app's role has one IAM statement allowing <code>athena:StartQueryExecution</code> on the ARN of <code>wg-support-app</code>. Can the role run queries in the primary workgroup?</p>
+      <button class="qopt" type="button">A · No: allowing one workgroup denies all the others</button>
+      <button class="qopt" type="button">B · No: primary is reserved for administrators</button>
+      <button class="qopt" type="button">C · It is not denied by that statement; if anything else allows primary, it can, and AWS even recommends allowing primary as a fallback, so decide on purpose</button>
+      <button class="qopt" type="button">D · Yes, but only for queries under 10 MB</button>
+      <p class="qwhy">AWS's example policy page says the example does not limit users to that workgroup or deny access to others, and recommends adding primary for users who run in designated workgroups. Primary has no per-query limit, so that fallback is a trade you make knowingly.</p>
+    </div>
+
+    <p class="quiz-score"></p>
+  </section>
+
+  <section class="section" id="official">
+    <div class="section-kicker">
+      <span class="klabel">Sources covered</span>
+      <h2>What this session teaches, and where it came from</h2>
+    </div>
+    <div class="covered">
+      <div class="covered-row"><span class="status pill solid">✓</span><span class="name">Athena User Guide: workgroups, workgroup IAM policies and example policies</span><span class="note">What workgroups separate and enforce, primary, 1,000 per Region, the workgroup ARN, allow does not deny, primary as a fallback, per-workgroup history; read at source 2026-11-30</span></div>
+      <div class="covered-row"><span class="status pill solid">✓</span><span class="name">Athena User Guide: per-query and per-workgroup data usage controls</span><span class="note">One per-query limit that cancels with a fixed action, 10 MB to 7 EB, cancelled still charged, partial results kept, workgroup thresholds that only alarm, concurrent queries; read at source 2026-11-30</span></div>
+      <div class="covered-row"><span class="status pill light">◐</span><span class="name">Athena User Guide: override client-side settings</span><span class="note">Off by default, the four settings it pins, silent replacement; whether it affects the per-query limit is not stated anywhere read, and is taught as unknown</span></div>
+      <div class="covered-row"><span class="status pill solid">✓</span><span class="name">Athena User Guide and API Reference: results location, encryption, minimum encryption, managed query results</span><span class="note">Location from workgroup or query, three encryption types, minimum encryption only with override off, 24-hour managed results, results outside Lake Formation; read at source 2026-11-30</span></div>
+      <div class="covered-row"><span class="status pill solid">✓</span><span class="name">Amazon Athena pricing and FAQ</span><span class="note">$5.00 per TB in US East (N. Virginia) and Asia Pacific (Singapore), MB rounding, 10 MB minimum, DDL and failed free, cancelled billed, the $15 / $5 / $1.25 example; "up to 90%" versus "30% to 90%" taught as both; read 2026-11-30</span></div>
+      <div class="covered-row"><span class="status pill solid">✓</span><span class="name">The bytes widget</span><span class="note">Real Olist rows (CC BY-NC-SA 4.0); bytes, query mix and limits are modelled, binary units, $5.00 per TB</span></div>
+      <div class="covered-row"><span class="status pill solid">✓</span><span class="name">Ironbark Freight</span><span class="note">Constructed example: workgroups, roles, bucket, KMS alias, SNS topic and thresholds are invented, and no command on this page was run against AWS</span></div>
+    </div>
+    <p class="mono" style="margin-top:14px">Every fact on this page, and its verification tier, is recorded in the course's source map.</p>
+  </section>
+
+  <section class="cheat" id="cheatsheet">
+    <h3>Session 4 cheat sheet <span>· pin this</span></h3>
+    <div class="grid-2">
+      <div class="cheat-item"><b>Workgroup</b><span>A boundary with its own members, results prefix, query history and limits. Up to 1,000 per Region.</span></div>
+      <div class="cheat-item"><b>Primary</b><span>Cannot be deleted, open to every authenticated user by default, no limit unless you set one.</span></div>
+      <div class="cheat-item"><b>Allow is not deny</b><span>Allowing one workgroup ARN does not keep a role out of the others. Decide on primary deliberately.</span></div>
+      <div class="cheat-item"><b>Per-query limit</b><span>Cancels past the line, action fixed. The cancelled query is still billed for what it scanned.</span></div>
+      <div class="cheat-item"><b>Workgroup-wide limit</b><span>Hourly or daily threshold, CloudWatch alarm and SNS. Never cancels; act on it to stop spend.</span></div>
+      <div class="cheat-item"><b>The bill</b><span>Columns x partitions = bytes, round up to MB, 10 MB floor, $5.00 per TB. Row filters do not cut bytes.</span></div>
+    </div>
+  </section>
+
+  <div class="callout next">
+    <span class="nx-pill">Next session</span>
+    <p>Tonight the support app got a workgroup, a byte limit and an IAM statement that does not keep it out of primary. Session 5 finishes the job: a read-only SQL role the app cannot escape, with no direct S3 read around Lake Formation, no write, no other workgroup, and the results bucket closed as a side door.</p>
+  </div>
+
+  <footer class="pagefoot">
+    <span>Session 4 of 6 · learn-lake-formation-athena-with-phoebe · by Phoebe Fu &nbsp;·&nbsp; 📚 <a href="https://phoebefu6.github.io/learn-with-phoebe/">Learn with Phoebe ↗</a></span>
+    <span><a href="03-pii-by-column-row-and-cell.html">← Prev: PII by column, row and cell</a> &nbsp;·&nbsp; <a href="05-read-only-sql-roles-apps-cannot-escape.html">Next: Read-only SQL roles apps cannot escape →</a></span>
+  </footer>
+
+</main>
+
+<script src="../assets/lfa-sample.js?v=1"></script>
+<script src="../assets/lfa-live.js?v=1"></script>
+<script src="../assets/app.js?v=2"></script>
+</body>
+</html>
