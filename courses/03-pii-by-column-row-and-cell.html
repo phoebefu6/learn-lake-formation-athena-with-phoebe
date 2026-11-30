@@ -1,0 +1,810 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<!-- social:start -->
+<meta name="description" content="Session 3 of 6. Column include and exclude lists, data cell filters that cut rows and columns together, what Athena returns when a column is hidden, and the limits AWS documents, including the union rule that makes a filter do nothing.">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Learn with Phoebe">
+<meta property="og:title" content="PII by column, row and cell - learn lake formation athena with phoebe">
+<meta property="og:description" content="Session 3 of 6. Three data cell filters take the support app from 6,000 personal data values to 398, and only because the wider grant went first.">
+<meta property="og:url" content="https://phoebefu6.github.io/learn-lake-formation-athena-with-phoebe/courses/03-pii-by-column-row-and-cell.html">
+<meta property="og:image" content="https://phoebefu6.github.io/learn-lake-formation-athena-with-phoebe/assets/og-cover.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="PII by column, row and cell - learn lake formation athena with phoebe">
+<meta name="twitter:description" content="Session 3 of 6. South rows only, city yes, zip never: data cell filters in Lake Formation, and what they cannot do.">
+<meta name="twitter:image" content="https://phoebefu6.github.io/learn-lake-formation-athena-with-phoebe/assets/og-cover.png">
+<!-- social:end -->
+<title>Session 3 · PII by column, row and cell - learn lake formation athena with phoebe</title>
+<link rel="stylesheet" href="../assets/style.css?v=4">
+</head>
+<body>
+
+<div class="toolbar">
+  <div class="wrap">
+    <span class="crumb"><a href="../index.html">learn-lake-formation-athena-with-phoebe</a> / Session 3 of 6</span>
+    <button class="btn" id="toggle-all" type="button">Expand all</button>
+    <button class="btn primary" id="zoom-toggle" type="button">Projector zoom: off</button>
+  </div>
+</div>
+
+<header class="masthead">
+  <div class="wrap">
+    <div class="eyebrow">Learn Lake Formation &amp; Governed Athena with Phoebe · Session 3 of 6</div>
+    <h1>PII by column, row and <span class="accent">cell</span></h1>
+    <p class="sub">PII, personally identifiable information, is any value that points at a real person: a name, an address, a city and zip code that together narrow a customer down. Tags in session 2 took it away from the operations analyst. The support app is harder: it genuinely needs a customer's city, but only for its own region, and never the zip code. That is a cut through rows and columns at once. Tonight we learn the three levels Lake Formation can cut at, what Athena hands back when a column is hidden, and the limits that quietly undo a filter.</p>
+    <div class="chip-row">
+      <span class="chip level">🟡 Core</span>
+      <span class="chip audience">Data leaders and analysts who know SQL and the medallion layers</span>
+      <span class="chip audience">No AWS account needed: everything runs on the page</span>
+      <span class="chip time">45 min</span>
+    </div>
+    <div class="agenda">
+      <span class="a1" style="flex:1">0-3 · Welcome</span>
+      <span class="a2" style="flex:4">3-18 · Columns, filters, limits</span>
+      <span class="a3" style="flex:5">18-40 · Build-along: three data cell filters</span>
+      <span class="a4" style="flex:1">40-45 · Q&amp;A</span>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+
+  <section class="section" id="intro">
+    <div class="section-kicker">
+      <span class="klabel">Part 0</span>
+      <h2>Where we start</h2>
+    </div>
+    <p class="lede">Session 2 left Ironbark Freight's access sheet with one stubborn row. The operations analyst now reads no personal data, because a tag grant on <code>sensitivity in (public, internal)</code> leaves the city and zip columns out. The customer-support app was granted <code>pii</code> as well, because it answers delivery questions by city. So it still reads every city and every zip prefix in every region: 6,000 personal data values in the 3,000-customer sample, when its job needs the cities of one region and no zip at all. A tag can say "these columns". It cannot say "these rows". Tonight we add the tool that can.</p>
+
+    <div class="legend">
+      <span class="pill">🎫 Clear all three quiz questions to stamp your passport</span>
+      <span class="pill">Live = presented in the 45 minutes</span>
+      <span class="pill">Self-study = the full depth, after class</span>
+      <span class="pill">★ Build-along = do it yourself, in the page</span>
+    </div>
+
+    <div class="callout win">
+      <p><strong>★ What you walk out with tonight.</strong> Three data cell filters written out in full, two for the support app and one you design yourself, plus the measured result on real rows: the support app goes from 6,000 personal data values to 398, the cities of South-region customers only. You also leave with the one grant you had to remove first, and why a filter is worthless while it stays.</p>
+    </div>
+  </section>
+
+  <section class="section" id="part-1">
+    <div class="section-kicker">
+      <span class="klabel">Part 1 · covers column-level security</span>
+      <h2>Columns: include or exclude</h2>
+      <span class="tag concept">5 min live</span>
+    </div>
+    <p class="lede">The simplest cut is by column. A SELECT grant can carry an inclusion list, the columns that can be accessed, or an exclusion list, the columns that cannot. With neither, every column is open. Lake Formation does not strip the columns out itself. It hands Athena the list of allowed columns together with the temporary credentials, and the query engine does the cutting. The AWS documentation puts that duty squarely on the engine, and integrated engines fail closed: a query fails rather than run without the filter.</p>
+
+    <figure class="zoomable">
+      <svg viewBox="0 0 880 328" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="The customers table has five columns: customer_id, customer_city, customer_zip_prefix, customer_state and customer_region. A SELECT grant with an exclude list names customer_zip_prefix. Lake Formation checks the grant and hands Athena temporary credentials plus the four allowed columns. Athena applies the list: SELECT * comes back without the zip prefix, which is implied by the documentation, and a query naming the zip prefix is modelled as an error.">
+        <defs>
+          <filter id="w3aSk" x="-3%" y="-3%" width="106%" height="106%"><feTurbulence type="fractalNoise" baseFrequency="0.02" numOctaves="2" seed="47" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="2.4" xChannelSelector="R" yChannelSelector="G"/></filter>
+          <marker id="w3aAr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M1 1 L9 5 L1 9" fill="none" stroke="#1A2925" stroke-width="1.6" stroke-linecap="round"/></marker>
+        </defs>
+        <style>
+          .w3aH { font: 800 12px Inter, sans-serif; fill: #1A2925; }
+          .w3aS { font: 400 11px Inter, sans-serif; fill: #4D605A; }
+          .w3aC { font: 700 11px ui-monospace, Menlo, monospace; fill: #1A2925; }
+          .w3aD { font: 700 11px ui-monospace, Menlo, monospace; fill: #6B3C00; }
+          .w3aA { font: 700 11px Inter, sans-serif; fill: #4F796E; }
+          .w3aB { font: 800 11px Inter, sans-serif; fill: #6B3C00; }
+          .w3aN { font: 400 12px Inter, sans-serif; fill: #4D605A; }
+        </style>
+
+        <text class="w3aA" x="30" y="32">A COLUMN GRANT, FROM THE CATALOG TO THE QUERY ENGINE</text>
+
+        <g filter="url(#w3aSk)" fill="none" stroke="#1A2925" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="30" y="50" width="240" height="236" rx="12" transform="rotate(-0.4 150 168)" fill="#EDF5F2"/>
+          <rect x="48" y="92" width="204" height="30" rx="7" transform="rotate(-1 150 107)" fill="#FFFFFF"/>
+          <rect x="48" y="130" width="204" height="30" rx="7" transform="rotate(0.8 150 145)" fill="#FFFFFF"/>
+          <rect x="48" y="168" width="204" height="30" rx="7" transform="rotate(-0.8 150 183)" fill="#F0B260" stroke-dasharray="6 5"/>
+          <rect x="48" y="206" width="204" height="30" rx="7" transform="rotate(1 150 221)" fill="#FFFFFF"/>
+          <rect x="48" y="244" width="204" height="30" rx="7" transform="rotate(-0.6 150 259)" fill="#FFFFFF"/>
+          <rect x="320" y="50" width="230" height="96" rx="12" transform="rotate(0.5 435 98)" fill="#FFFFFF"/>
+          <rect x="320" y="186" width="230" height="100" rx="12" transform="rotate(-0.5 435 236)" fill="#EDF5F2"/>
+          <rect x="600" y="50" width="250" height="236" rx="12" transform="rotate(0.4 725 168)" fill="#FFFFFF"/>
+          <rect x="616" y="88" width="218" height="104" rx="8" transform="rotate(-0.6 725 140)" fill="#F0B260"/>
+          <path d="M274 98 L316 98" marker-end="url(#w3aAr)"/>
+          <path d="M435 150 L435 182" marker-end="url(#w3aAr)"/>
+          <path d="M554 236 L596 236" marker-end="url(#w3aAr)"/>
+        </g>
+
+        <text class="w3aH" x="46" y="76">ironbark_gold.customers</text>
+        <text class="w3aC" x="62" y="111">customer_id</text>
+        <text class="w3aC" x="62" y="149">customer_city</text>
+        <text class="w3aD" x="62" y="187">customer_zip_prefix</text>
+        <text class="w3aC" x="62" y="225">customer_state</text>
+        <text class="w3aC" x="62" y="263">customer_region</text>
+
+        <text class="w3aH" x="336" y="74">The grant</text>
+        <text class="w3aC" x="336" y="96">SELECT on customers</text>
+        <text class="w3aS" x="336" y="114">exclude list:</text>
+        <text class="w3aD" x="336" y="132">customer_zip_prefix</text>
+
+        <text class="w3aH" x="336" y="210">Lake Formation</text>
+        <text class="w3aS" x="336" y="230">checks the grant, then hands</text>
+        <text class="w3aS" x="336" y="248">Athena credentials and the</text>
+        <text class="w3aS" x="336" y="266">list of allowed columns</text>
+
+        <text class="w3aH" x="616" y="74">Athena applies the list</text>
+        <text class="w3aB" x="630" y="108">allowed columns</text>
+        <text class="w3aC" x="630" y="128">customer_id</text>
+        <text class="w3aC" x="630" y="146">customer_city</text>
+        <text class="w3aC" x="630" y="164">customer_state</text>
+        <text class="w3aC" x="630" y="182">customer_region</text>
+        <text class="w3aS" x="616" y="216">SELECT *: zip removed (implied)</text>
+        <text class="w3aS" x="616" y="236">naming the zip: error (modelled)</text>
+        <text class="w3aA" x="616" y="264">the engine fails closed</text>
+
+        <text class="w3aN" x="30" y="314">Lake Formation decides the list; the engine does the cutting, and fails closed rather than skip it.</text>
+      </svg>
+      <figcaption>🔍 Click to zoom - a column grant is a list that travels with the credentials; Athena, not Lake Formation, removes the column</figcaption>
+    </figure>
+
+    <details class="card" open>
+      <summary><span class="mode live">Live</span>Include list, exclude list, and the rules that come with them<span class="mini">3 min</span><span class="caret">▶</span></summary>
+      <div class="body">
+        <table class="clean">
+          <tr><th>Choice</th><th>What it says</th><th>Ironbark Freight example (constructed)</th></tr>
+          <tr><td><strong>Inclusion list</strong></td><td>Only these columns can be accessed. A column added to the table later stays closed until someone adds it.</td><td>An auditor-style grant on <code>customers</code> that names <code>customer_state</code> and <code>customer_region</code> only</td></tr>
+          <tr><td><strong>Exclusion list</strong></td><td>Every column except these. A column added later is open by default.</td><td>SELECT on <code>customers</code> excluding <code>customer_zip_prefix</code></td></tr>
+          <tr><td><strong>Neither</strong></td><td>All columns are open</td><td>The table grants from session 1</td></tr>
+        </table>
+        <p>The AWS documentation attaches restrictions to a column-limited grant. Partition keys cannot be column-restricted. A principal holding SELECT on only some columns of a table cannot also be granted ALTER, DROP, DELETE or INSERT on it, and cannot be granted DESCRIBE on it either. Whether the grant option can travel with column filtering is a point where two AWS pages disagree; Part 3 shows both.</p>
+      </div>
+    </details>
+
+    <details class="card">
+      <summary><span class="mode live">Live</span>What Athena hands back<span class="mini">2 min</span><span class="caret">▶</span></summary>
+      <div class="body">
+        <table class="clean">
+          <tr><th>Situation</th><th>What the documentation says</th></tr>
+          <tr><td>No access to the table or the column</td><td>Athena checks permissions before reading, and issues an access denied error</td></tr>
+          <tr><td>Column-limited grant</td><td>The principal sees metadata only for the included columns and can query data only from them. <code>glue:GetTable</code> returns only the columns the caller may view, and Athena honours inclusion and exclusion lists</td></tr>
+          <tr><td><code>SELECT *</code> on a table with an excluded column</td><td><strong>Not stated.</strong> No Athena page read on 2026-11-30 says whether the excluded column is dropped or the query errors. The Lake Formation pages imply it is dropped (see the rename trap below)</td></tr>
+          <tr><td>A query that names an excluded column</td><td>Only included columns are queryable, so the widget models it as an error. The exact message text is modelled, not quoted</td></tr>
+        </table>
+        <p>Teach the gap honestly to your own team: "implied, not stated, verify in a lab" is the correct status for the <code>SELECT *</code> behaviour until AWS writes it down.</p>
+      </div>
+    </details>
+
+    <details class="card">
+      <summary><span class="mode self">Self-study</span>The rename trap<span class="mini">2 min</span><span class="caret">▶</span></summary>
+      <div class="body">
+        <p>Lake Formation's known-issues page records that if you exclude a column and then rename it, the column is no longer excluded from queries such as <code>SELECT *</code>. An exclusion list stores names, and a new name is not on the list. Two habits follow. Review column grants whenever a schema change renames anything in a table that holds personal data. And for the most sensitive tables, prefer an inclusion list: a renamed column then falls outside the list and closes, rather than opens.</p>
+      </div>
+    </details>
+
+    <div class="callout example">
+      <span class="ex-pill">Real world</span>
+      <p><strong>The schema change that reopened a column.</strong> The known-issues entry is exactly the kind of failure no access review catches, because nobody changed a permission. An engineer tidies <code>zip_prefix</code> into <code>customer_zip_prefix</code>, the grant still lists the old name, and every <code>SELECT *</code> starts returning zip codes again. The AWS documentation describes the mechanism; the fix is a process one, a schema-change checklist line that says "re-check column grants".</p>
+    </div>
+  </section>
+
+  <section class="section" id="part-2">
+    <div class="section-kicker">
+      <span class="klabel">Part 2 · covers data cell filters</span>
+      <h2>Data cell filters: rows and columns together</h2>
+      <span class="tag concept">5 min live</span>
+    </div>
+    <p class="lede">The AWS documentation says Lake Formation uses data filtering to achieve column-level, row-level and cell-level security, all from one feature. A data cell filter holds two things: a column specification, an include or exclude list, and a row specification, either a row filter expression or all rows. Combine a row expression with a column list and you have cell-level security: different columns visible depending on the row. Filters only ever apply to reads, so SELECT is the only permission you can grant with one.</p>
+
+    <figure class="zoomable">
+      <svg viewBox="0 0 880 460" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="The customers table drawn as ten rows by five columns with the support filter applied. Rows whose customer_region is S keep their customer_id, customer_city, customer_state and customer_region cells; their customer_zip_prefix cell is excluded. Every row from another region is removed. In the real sample the filter keeps 398 South-region customers of 3,000.">
+        <defs>
+          <filter id="w3bSk" x="-3%" y="-3%" width="106%" height="106%"><feTurbulence type="fractalNoise" baseFrequency="0.02" numOctaves="2" seed="52" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="2.4" xChannelSelector="R" yChannelSelector="G"/></filter>
+        </defs>
+        <style>
+          .w3bL { font: 600 12px Inter, sans-serif; fill: #1A2925; }
+          .w3bS { font: 400 11px Inter, sans-serif; fill: #4D605A; }
+          .w3bA { font: 700 11px Inter, sans-serif; fill: #4F796E; }
+          .w3bB { font: 800 11px Inter, sans-serif; fill: #6B3C00; }
+          .w3bV { font: 800 18px Inter, sans-serif; fill: #2B4A42; }
+          .w3bN { font: 400 12px Inter, sans-serif; fill: #4D605A; }
+        </style>
+
+        <text class="w3bA" x="30" y="32">THE SUPPORT FILTER ON CUSTOMERS: ROW FILTER customer_region = 'S', ZIP PREFIX EXCLUDED</text>
+
+        <g filter="url(#w3bSk)" fill="none" stroke="#1A2925" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="174" y="80" width="126" height="24" rx="5" transform="rotate(-0.3 237 92)" fill="#F0B260"/>
+          <rect x="310" y="80" width="126" height="24" rx="5" transform="rotate(-0.3 373 92)" fill="#F0B260"/>
+          <rect x="446" y="80" width="126" height="24" rx="5" transform="rotate(-0.3 509 92)" fill="#EDF5F2" stroke-dasharray="5 5"/>
+          <rect x="582" y="80" width="126" height="24" rx="5" transform="rotate(-0.3 645 92)" fill="#F0B260"/>
+          <rect x="718" y="80" width="126" height="24" rx="5" transform="rotate(-0.3 781 92)" fill="#F0B260"/>
+          <rect x="174" y="108" width="126" height="24" rx="5" transform="rotate(0.3 237 120)" fill="#FFFFFF" stroke-dasharray="4 6"/>
+          <rect x="310" y="108" width="126" height="24" rx="5" transform="rotate(0.3 373 120)" fill="#FFFFFF" stroke-dasharray="4 6"/>
+          <rect x="446" y="108" width="126" height="24" rx="5" transform="rotate(0.3 509 120)" fill="#FFFFFF" stroke-dasharray="4 6"/>
+          <rect x="582" y="108" width="126" height="24" rx="5" transform="rotate(0.3 645 120)" fill="#FFFFFF" stroke-dasharray="4 6"/>
+          <rect x="718" y="108" width="126" height="24" rx="5" transform="rotate(0.3 781 120)" fill="#FFFFFF" stroke-dasharray="4 6"/>
+          <rect x="174" y="136" width="126" height="24" rx="5" transform="rotate(-0.3 237 148)" fill="#F0B260"/>
+          <rect x="310" y="136" width="126" height="24" rx="5" transform="rotate(-0.3 373 148)" fill="#F0B260"/>
+          <rect x="446" y="136" width="126" height="24" rx="5" transform="rotate(-0.3 509 148)" fill="#EDF5F2" stroke-dasharray="5 5"/>
+          <rect x="582" y="136" width="126" height="24" rx="5" transform="rotate(-0.3 645 148)" fill="#F0B260"/>
+          <rect x="718" y="136" width="126" height="24" rx="5" transform="rotate(-0.3 781 148)" fill="#F0B260"/>
+          <rect x="174" y="164" width="126" height="24" rx="5" transform="rotate(0.3 237 176)" fill="#FFFFFF" stroke-dasharray="4 6"/>
+          <rect x="310" y="164" width="126" height="24" rx="5" transform="rotate(0.3 373 176)" fill="#FFFFFF" stroke-dasharray="4 6"/>
+          <rect x="446" y="164" width="126" height="24" rx="5" transform="rotate(0.3 509 176)" fill="#FFFFFF" stroke-dasharray="4 6"/>
+          <rect x="582" y="164" width="126" height="24" rx="5" transform="rotate(0.3 645 176)" fill="#FFFFFF" stroke-dasharray="4 6"/>
+          <rect x="718" y="164" width="126" height="24" rx="5" transform="rotate(0.3 781 176)" fill="#FFFFFF" stroke-dasharray="4 6"/>
+          <rect x="174" y="192" width="126" height="24" rx="5" transform="rotate(-0.3 237 204)" fill="#FFFFFF" stroke-dasharray="4 6"/>
+          <rect x="310" y="192" width="126" height="24" rx="5" transform="rotate(-0.3 373 204)" fill="#FFFFFF" stroke-dasharray="4 6"/>
+          <rect x="446" y="192" width="126" height="24" rx="5" transform="rotate(-0.3 509 204)" fill="#FFFFFF" stroke-dasharray="4 6"/>
+          <rect x="582" y="192" width="126" height="24" rx="5" transform="rotate(-0.3 645 204)" fill="#FFFFFF" stroke-dasharray="4 6"/>
+          <rect x="718" y="192" width="126" height="24" rx="5" transform="rotate(-0.3 781 204)" fill="#FFFFFF" stroke-dasharray="4 6"/>
+          <rect x="174" y="220" width="126" height="24" rx="5" transform="rotate(0.3 237 232)" fill="#FFFFFF" stroke-dasharray="4 6"/>
+          <rect x="310" y="220" width="126" height="24" rx="5" transform="rotate(0.3 373 232)" fill="#FFFFFF" stroke-dasharray="4 6"/>
+          <rect x="446" y="220" width="126" height="24" rx="5" transform="rotate(0.3 509 232)" fill="#FFFFFF" stroke-dasharray="4 6"/>
+          <rect x="582" y="220" width="126" height="24" rx="5" transform="rotate(0.3 645 232)" fill="#FFFFFF" stroke-dasharray="4 6"/>
+          <rect x="718" y="220" width="126" height="24" rx="5" transform="rotate(0.3 781 232)" fill="#FFFFFF" stroke-dasharray="4 6"/>
+          <rect x="174" y="248" width="126" height="24" rx="5" transform="rotate(-0.3 237 260)" fill="#F0B260"/>
+          <rect x="310" y="248" width="126" height="24" rx="5" transform="rotate(-0.3 373 260)" fill="#F0B260"/>
+          <rect x="446" y="248" width="126" height="24" rx="5" transform="rotate(-0.3 509 260)" fill="#EDF5F2" stroke-dasharray="5 5"/>
+          <rect x="582" y="248" width="126" height="24" rx="5" transform="rotate(-0.3 645 260)" fill="#F0B260"/>
+          <rect x="718" y="248" width="126" height="24" rx="5" transform="rotate(-0.3 781 260)" fill="#F0B260"/>
+          <rect x="174" y="276" width="126" height="24" rx="5" transform="rotate(0.3 237 288)" fill="#FFFFFF" stroke-dasharray="4 6"/>
+          <rect x="310" y="276" width="126" height="24" rx="5" transform="rotate(0.3 373 288)" fill="#FFFFFF" stroke-dasharray="4 6"/>
+          <rect x="446" y="276" width="126" height="24" rx="5" transform="rotate(0.3 509 288)" fill="#FFFFFF" stroke-dasharray="4 6"/>
+          <rect x="582" y="276" width="126" height="24" rx="5" transform="rotate(0.3 645 288)" fill="#FFFFFF" stroke-dasharray="4 6"/>
+          <rect x="718" y="276" width="126" height="24" rx="5" transform="rotate(0.3 781 288)" fill="#FFFFFF" stroke-dasharray="4 6"/>
+          <rect x="174" y="304" width="126" height="24" rx="5" transform="rotate(-0.3 237 316)" fill="#FFFFFF" stroke-dasharray="4 6"/>
+          <rect x="310" y="304" width="126" height="24" rx="5" transform="rotate(-0.3 373 316)" fill="#FFFFFF" stroke-dasharray="4 6"/>
+          <rect x="446" y="304" width="126" height="24" rx="5" transform="rotate(-0.3 509 316)" fill="#FFFFFF" stroke-dasharray="4 6"/>
+          <rect x="582" y="304" width="126" height="24" rx="5" transform="rotate(-0.3 645 316)" fill="#FFFFFF" stroke-dasharray="4 6"/>
+          <rect x="718" y="304" width="126" height="24" rx="5" transform="rotate(-0.3 781 316)" fill="#FFFFFF" stroke-dasharray="4 6"/>
+          <rect x="174" y="332" width="126" height="24" rx="5" transform="rotate(0.3 237 344)" fill="#F0B260"/>
+          <rect x="310" y="332" width="126" height="24" rx="5" transform="rotate(0.3 373 344)" fill="#F0B260"/>
+          <rect x="446" y="332" width="126" height="24" rx="5" transform="rotate(0.3 509 344)" fill="#EDF5F2" stroke-dasharray="5 5"/>
+          <rect x="582" y="332" width="126" height="24" rx="5" transform="rotate(0.3 645 344)" fill="#F0B260"/>
+          <rect x="718" y="332" width="126" height="24" rx="5" transform="rotate(0.3 781 344)" fill="#F0B260"/>
+          <rect x="30" y="378" width="26" height="16" rx="4" fill="#F0B260"/>
+          <rect x="260" y="378" width="26" height="16" rx="4" fill="#FFFFFF" stroke-dasharray="4 6"/>
+          <rect x="490" y="378" width="26" height="16" rx="4" fill="#EDF5F2" stroke-dasharray="5 5"/>
+        </g>
+
+        <text class="w3bS" x="236" y="68" text-anchor="middle">customer_id</text>
+        <text class="w3bS" x="372" y="68" text-anchor="middle">customer_city</text>
+        <text class="w3bS" x="508" y="68" text-anchor="middle">customer_zip_prefix</text>
+        <text class="w3bS" x="644" y="68" text-anchor="middle">customer_state</text>
+        <text class="w3bS" x="780" y="68" text-anchor="middle">customer_region</text>
+        <text class="w3bL" x="156" y="96" text-anchor="end">row 1</text>
+        <text class="w3bB" x="373" y="96" text-anchor="middle">PII, kept</text>
+        <text class="w3bS" x="509" y="96" text-anchor="middle">excluded</text>
+        <text class="w3bB" x="781" y="96" text-anchor="middle">S</text>
+        <text class="w3bL" x="156" y="124" text-anchor="end">row 2</text>
+        <text class="w3bS" x="781" y="124" text-anchor="middle">SE</text>
+        <text class="w3bL" x="156" y="152" text-anchor="end">row 3</text>
+        <text class="w3bB" x="373" y="152" text-anchor="middle">PII, kept</text>
+        <text class="w3bS" x="509" y="152" text-anchor="middle">excluded</text>
+        <text class="w3bB" x="781" y="152" text-anchor="middle">S</text>
+        <text class="w3bL" x="156" y="180" text-anchor="end">row 4</text>
+        <text class="w3bS" x="781" y="180" text-anchor="middle">NE</text>
+        <text class="w3bL" x="156" y="208" text-anchor="end">row 5</text>
+        <text class="w3bS" x="781" y="208" text-anchor="middle">SE</text>
+        <text class="w3bL" x="156" y="236" text-anchor="end">row 6</text>
+        <text class="w3bS" x="781" y="236" text-anchor="middle">CO</text>
+        <text class="w3bL" x="156" y="264" text-anchor="end">row 7</text>
+        <text class="w3bB" x="373" y="264" text-anchor="middle">PII, kept</text>
+        <text class="w3bS" x="509" y="264" text-anchor="middle">excluded</text>
+        <text class="w3bB" x="781" y="264" text-anchor="middle">S</text>
+        <text class="w3bL" x="156" y="292" text-anchor="end">row 8</text>
+        <text class="w3bS" x="781" y="292" text-anchor="middle">N</text>
+        <text class="w3bL" x="156" y="320" text-anchor="end">row 9</text>
+        <text class="w3bS" x="781" y="320" text-anchor="middle">SE</text>
+        <text class="w3bL" x="156" y="348" text-anchor="end">row 10</text>
+        <text class="w3bB" x="373" y="348" text-anchor="middle">PII, kept</text>
+        <text class="w3bS" x="509" y="348" text-anchor="middle">excluded</text>
+        <text class="w3bB" x="781" y="348" text-anchor="middle">S</text>
+        <text class="w3bS" x="64" y="390">a cell the support app reads</text>
+        <text class="w3bS" x="294" y="390">row removed by the row filter</text>
+        <text class="w3bS" x="524" y="390">column removed by the exclude list</text>
+        <text class="w3bV" x="30" y="426">398 South-region customers of 3,000 in the sample</text>
+        <text class="w3bN" x="30" y="450">Ten rows drawn for shape. The 398 is counted by the widget on the real Olist rows.</text>
+      </svg>
+      <figcaption>🔍 Click to zoom - a row expression and a column list together cut cells, not tables: 398 customers' cities survive, and no zip prefix does</figcaption>
+    </figure>
+
+    <details class="card">
+      <summary><span class="mode live">Live</span>What a filter is made of, and the level it gives<span class="mini">3 min</span><span class="caret">▶</span></summary>
+      <div class="body">
+        <table class="clean">
+          <tr><th>Column specification</th><th>Row specification</th><th>Security level</th></tr>
+          <tr><td>Include or exclude list</td><td>All rows (<code>AllRowsWildcard</code> in the API)</td><td>Column-level</td></tr>
+          <tr><td>All columns</td><td>Row filter expression</td><td>Row-level</td></tr>
+          <tr><td>Include or exclude list</td><td>Row filter expression</td><td>Cell-level</td></tr>
+        </table>
+        <p>The support app's customers filter is the third row: <code>customer_region = 'S'</code> with <code>customer_zip_prefix</code> excluded. Filtered-out rows are simply absent from the result: the data filtering page describes the row expression as the rows to include, and describes no error for the rest. The vendor-neutral idea of a row predicate, and where it fits beside roles and attributes, is taught in <a href="https://phoebefu6.github.io/learn-data-access-control-with-phoebe/courses/b3-row-level-security.html">Learn Data Access Control, row-level security</a>. Here we stay with the AWS implementation.</p>
+      </div>
+    </details>
+
+    <details class="card">
+      <summary><span class="mode live">Live</span>What a row filter may say<span class="mini">2 min</span><span class="caret">▶</span></summary>
+      <div class="body">
+        <p>A row filter is a restricted PartiQL WHERE clause. The rules, from the PartiQL support and data filtering limitations pages:</p>
+        <table class="clean">
+          <tr><th>Rule</th><th>Detail</th></tr>
+          <tr><td>Operators</td><td><code>=, &gt;, &lt;, &gt;=, &lt;=, &lt;&gt;, !=, BETWEEN, IN, LIKE, NOT, IS [NOT] NULL</code>, combined with AND and OR</td></tr>
+          <tr><td>No functions</td><td>Neither user-defined nor standard PartiQL functions. <code>lower(customer_region) = 's'</code> is not allowed</td></tr>
+          <tr><td>Column against constant only</td><td>You cannot compare a column with another column</td></tr>
+          <tr><td>Length</td><td>The whole expression must be under 2048 characters</td></tr>
+          <tr><td>Types</td><td>STRING, CHAR, VARCHAR, INT, LONG, BIGINT, FLOAT, DECIMAL, DOUBLE, BOOLEAN, STRUCT. Array and map are not supported</td></tr>
+          <tr><td>Small print</td><td>String comparisons and LIKE are case-sensitive; string constants need single quotes; IS [NOT] NULL is not allowed on partition columns; reserved words used as column names need double quotes</td></tr>
+        </table>
+      </div>
+    </details>
+
+    <details class="card">
+      <summary><span class="mode self">Self-study</span>Quotas, precedence and prerequisites<span class="mini">3 min</span><span class="caret">▶</span></summary>
+      <div class="body">
+        <table class="clean">
+          <tr><th>Topic</th><th>What the AWS documentation says</th></tr>
+          <tr><td>How many</td><td>No limit on filters per table, but at most 100 data filters for a single principal on a table</td></tr>
+          <tr><td>All rows beats a predicate</td><td>If an all-rows filter and a predicate filter apply to the same table at once, the all-rows expression prevails</td></tr>
+          <tr><td>LF-Tags</td><td>"You can't apply data filters when you use LF-Tags to manage permissions." A filter is granted as a named resource, never through a tag expression. The page does not spell out how a tag grant and a named filter grant held by one principal on one table interact beyond the union rule, so Ironbark's mix of the two is modelled on that rule</td></tr>
+          <tr><td>Engine version</td><td>Cell-level security is available in all Regions with Athena engine version 3 (or Redshift Spectrum)</td></tr>
+          <tr><td>IAM for the reader</td><td>Querying cell-filtered tables needs four more IAM actions: <code>lakeformation:StartQueryPlanning</code>, <code>lakeformation:GetQueryState</code>, <code>lakeformation:GetWorkUnits</code> and <code>lakeformation:GetWorkUnitResults</code></td></tr>
+        </table>
+        <p>The four actions go in the role's IAM policy, alongside <code>lakeformation:GetDataAccess</code> from session 1. How to write that policy is <a href="https://phoebefu6.github.io/learn-aws-with-phoebe/courses/b2-iam-policies-as-code.html">Learn AWS, deep dive 2</a>; session 5 builds the support app's whole role.</p>
+      </div>
+    </details>
+
+    <div class="callout example">
+      <span class="ex-pill">Real world</span>
+      <p><strong>The catch-all filter that erased the narrow one.</strong> The data filtering limitations page says an all-rows filter prevails over predicate filters on the same table. A team adds a quick "all rows, no zip" filter for a dashboard service, later grants the same role a careful South-only filter for a new feature, and assumes the newer, narrower one wins. It does not: all rows prevails. When you audit filters, read every filter a principal holds on a table, not the latest one.</p>
+    </div>
+  </section>
+
+  <section class="section" id="part-3">
+    <div class="section-kicker">
+      <span class="klabel">Part 3 · covers what data cell filters cannot do</span>
+      <h2>What filters cannot do</h2>
+      <span class="tag concept">5 min live</span>
+    </div>
+    <p class="lede">A filter is precise inside its own table and blind outside it. It does not follow the data into a view. It cannot look at a second table. It cannot take away what another grant already gives. Most production surprises with data cell filters come from one of these edges, and the biggest one is not in the filter at all: Lake Formation evaluates permissions as a union of every grant the principal holds, so a filter narrows only when nothing wider is left standing.</p>
+
+    <figure class="zoomable">
+      <svg viewBox="0 0 880 326" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Three small grids of customers rows by columns. Left, the wide tag grant: the state and region columns for every row. Middle, the narrow data cell filter: South rows only, every column except the zip prefix. Right, what the support app reads is the union: state and region for all rows, plus id and city for South rows, and no zip prefix anywhere. Keeping the old pii tag grant would make the union every PII cell, 6,000.">
+        <defs>
+          <filter id="w3cSk" x="-3%" y="-3%" width="106%" height="106%"><feTurbulence type="fractalNoise" baseFrequency="0.02" numOctaves="2" seed="63" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="2.4" xChannelSelector="R" yChannelSelector="G"/></filter>
+          <pattern id="w3cHc" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(-38)"><line x1="0" y1="0" x2="0" y2="7" stroke="#4F796E" stroke-width="1.4" opacity=".5"/></pattern>
+        </defs>
+        <style>
+          .w3cH { font: 800 12px Inter, sans-serif; fill: #1A2925; }
+          .w3cL { font: 600 12px Inter, sans-serif; fill: #1A2925; }
+          .w3cS { font: 400 11px Inter, sans-serif; fill: #4D605A; }
+          .w3cA { font: 700 11px Inter, sans-serif; fill: #4F796E; }
+          .w3cB { font: 800 11px Inter, sans-serif; fill: #6B3C00; }
+          .w3cV { font: 800 20px Inter, sans-serif; fill: #2B4A42; }
+          .w3cN { font: 400 12px Inter, sans-serif; fill: #4D605A; }
+        </style>
+
+        <text class="w3cA" x="30" y="30">THE SUPPORT APP ON CUSTOMERS: TWO GRANTS, ONE ANSWER</text>
+
+        <g filter="url(#w3cSk)" fill="none" stroke="#1A2925" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="67" y="102" width="40" height="22" rx="4" transform="rotate(-0.4 87 113)" fill="#FFFFFF" stroke-dasharray="3 5"/>
+          <rect x="337" y="102" width="40" height="22" rx="4" transform="rotate(-0.4 357 113)" fill="#F0B260"/>
+          <rect x="607" y="102" width="40" height="22" rx="4" transform="rotate(-0.4 627 113)" fill="#F0B260"/>
+          <rect x="113" y="102" width="40" height="22" rx="4" transform="rotate(0.4 133 113)" fill="#FFFFFF" stroke-dasharray="3 5"/>
+          <rect x="383" y="102" width="40" height="22" rx="4" transform="rotate(0.4 403 113)" fill="#F0B260"/>
+          <rect x="653" y="102" width="40" height="22" rx="4" transform="rotate(0.4 673 113)" fill="#F0B260"/>
+          <rect x="159" y="102" width="40" height="22" rx="4" transform="rotate(-0.4 179 113)" fill="#FFFFFF" stroke-dasharray="3 5"/>
+          <rect x="429" y="102" width="40" height="22" rx="4" transform="rotate(-0.4 449 113)" fill="#FFFFFF" stroke-dasharray="3 5"/>
+          <rect x="699" y="102" width="40" height="22" rx="4" transform="rotate(-0.4 719 113)" fill="#FFFFFF" stroke-dasharray="3 5"/>
+          <rect x="205" y="102" width="40" height="22" rx="4" transform="rotate(0.4 225 113)" fill="url(#w3cHc)"/>
+          <rect x="475" y="102" width="40" height="22" rx="4" transform="rotate(0.4 495 113)" fill="#F0B260"/>
+          <rect x="745" y="102" width="40" height="22" rx="4" transform="rotate(0.4 765 113)" fill="#F0B260"/>
+          <rect x="251" y="102" width="40" height="22" rx="4" transform="rotate(-0.4 271 113)" fill="url(#w3cHc)"/>
+          <rect x="521" y="102" width="40" height="22" rx="4" transform="rotate(-0.4 541 113)" fill="#F0B260"/>
+          <rect x="791" y="102" width="40" height="22" rx="4" transform="rotate(-0.4 811 113)" fill="#F0B260"/>
+          <rect x="67" y="128" width="40" height="22" rx="4" transform="rotate(0.4 87 139)" fill="#FFFFFF" stroke-dasharray="3 5"/>
+          <rect x="337" y="128" width="40" height="22" rx="4" transform="rotate(0.4 357 139)" fill="#FFFFFF" stroke-dasharray="3 5"/>
+          <rect x="607" y="128" width="40" height="22" rx="4" transform="rotate(0.4 627 139)" fill="#FFFFFF" stroke-dasharray="3 5"/>
+          <rect x="113" y="128" width="40" height="22" rx="4" transform="rotate(-0.4 133 139)" fill="#FFFFFF" stroke-dasharray="3 5"/>
+          <rect x="383" y="128" width="40" height="22" rx="4" transform="rotate(-0.4 403 139)" fill="#FFFFFF" stroke-dasharray="3 5"/>
+          <rect x="653" y="128" width="40" height="22" rx="4" transform="rotate(-0.4 673 139)" fill="#FFFFFF" stroke-dasharray="3 5"/>
+          <rect x="159" y="128" width="40" height="22" rx="4" transform="rotate(0.4 179 139)" fill="#FFFFFF" stroke-dasharray="3 5"/>
+          <rect x="429" y="128" width="40" height="22" rx="4" transform="rotate(0.4 449 139)" fill="#FFFFFF" stroke-dasharray="3 5"/>
+          <rect x="699" y="128" width="40" height="22" rx="4" transform="rotate(0.4 719 139)" fill="#FFFFFF" stroke-dasharray="3 5"/>
+          <rect x="205" y="128" width="40" height="22" rx="4" transform="rotate(-0.4 225 139)" fill="url(#w3cHc)"/>
+          <rect x="475" y="128" width="40" height="22" rx="4" transform="rotate(-0.4 495 139)" fill="#FFFFFF" stroke-dasharray="3 5"/>
+          <rect x="745" y="128" width="40" height="22" rx="4" transform="rotate(-0.4 765 139)" fill="url(#w3cHc)"/>
+          <rect x="251" y="128" width="40" height="22" rx="4" transform="rotate(0.4 271 139)" fill="url(#w3cHc)"/>
+          <rect x="521" y="128" width="40" height="22" rx="4" transform="rotate(0.4 541 139)" fill="#FFFFFF" stroke-dasharray="3 5"/>
+          <rect x="791" y="128" width="40" height="22" rx="4" transform="rotate(0.4 811 139)" fill="url(#w3cHc)"/>
+          <rect x="67" y="154" width="40" height="22" rx="4" transform="rotate(-0.4 87 165)" fill="#FFFFFF" stroke-dasharray="3 5"/>
+          <rect x="337" y="154" width="40" height="22" rx="4" transform="rotate(-0.4 357 165)" fill="#F0B260"/>
+          <rect x="607" y="154" width="40" height="22" rx="4" transform="rotate(-0.4 627 165)" fill="#F0B260"/>
+          <rect x="113" y="154" width="40" height="22" rx="4" transform="rotate(0.4 133 165)" fill="#FFFFFF" stroke-dasharray="3 5"/>
+          <rect x="383" y="154" width="40" height="22" rx="4" transform="rotate(0.4 403 165)" fill="#F0B260"/>
+          <rect x="653" y="154" width="40" height="22" rx="4" transform="rotate(0.4 673 165)" fill="#F0B260"/>
+          <rect x="159" y="154" width="40" height="22" rx="4" transform="rotate(-0.4 179 165)" fill="#FFFFFF" stroke-dasharray="3 5"/>
+          <rect x="429" y="154" width="40" height="22" rx="4" transform="rotate(-0.4 449 165)" fill="#FFFFFF" stroke-dasharray="3 5"/>
+          <rect x="699" y="154" width="40" height="22" rx="4" transform="rotate(-0.4 719 165)" fill="#FFFFFF" stroke-dasharray="3 5"/>
+          <rect x="205" y="154" width="40" height="22" rx="4" transform="rotate(0.4 225 165)" fill="url(#w3cHc)"/>
+          <rect x="475" y="154" width="40" height="22" rx="4" transform="rotate(0.4 495 165)" fill="#F0B260"/>
+          <rect x="745" y="154" width="40" height="22" rx="4" transform="rotate(0.4 765 165)" fill="#F0B260"/>
+          <rect x="251" y="154" width="40" height="22" rx="4" transform="rotate(-0.4 271 165)" fill="url(#w3cHc)"/>
+          <rect x="521" y="154" width="40" height="22" rx="4" transform="rotate(-0.4 541 165)" fill="#F0B260"/>
+          <rect x="791" y="154" width="40" height="22" rx="4" transform="rotate(-0.4 811 165)" fill="#F0B260"/>
+          <rect x="67" y="180" width="40" height="22" rx="4" transform="rotate(0.4 87 191)" fill="#FFFFFF" stroke-dasharray="3 5"/>
+          <rect x="337" y="180" width="40" height="22" rx="4" transform="rotate(0.4 357 191)" fill="#FFFFFF" stroke-dasharray="3 5"/>
+          <rect x="607" y="180" width="40" height="22" rx="4" transform="rotate(0.4 627 191)" fill="#FFFFFF" stroke-dasharray="3 5"/>
+          <rect x="113" y="180" width="40" height="22" rx="4" transform="rotate(-0.4 133 191)" fill="#FFFFFF" stroke-dasharray="3 5"/>
+          <rect x="383" y="180" width="40" height="22" rx="4" transform="rotate(-0.4 403 191)" fill="#FFFFFF" stroke-dasharray="3 5"/>
+          <rect x="653" y="180" width="40" height="22" rx="4" transform="rotate(-0.4 673 191)" fill="#FFFFFF" stroke-dasharray="3 5"/>
+          <rect x="159" y="180" width="40" height="22" rx="4" transform="rotate(0.4 179 191)" fill="#FFFFFF" stroke-dasharray="3 5"/>
+          <rect x="429" y="180" width="40" height="22" rx="4" transform="rotate(0.4 449 191)" fill="#FFFFFF" stroke-dasharray="3 5"/>
+          <rect x="699" y="180" width="40" height="22" rx="4" transform="rotate(0.4 719 191)" fill="#FFFFFF" stroke-dasharray="3 5"/>
+          <rect x="205" y="180" width="40" height="22" rx="4" transform="rotate(-0.4 225 191)" fill="url(#w3cHc)"/>
+          <rect x="475" y="180" width="40" height="22" rx="4" transform="rotate(-0.4 495 191)" fill="#FFFFFF" stroke-dasharray="3 5"/>
+          <rect x="745" y="180" width="40" height="22" rx="4" transform="rotate(-0.4 765 191)" fill="url(#w3cHc)"/>
+          <rect x="251" y="180" width="40" height="22" rx="4" transform="rotate(0.4 271 191)" fill="url(#w3cHc)"/>
+          <rect x="521" y="180" width="40" height="22" rx="4" transform="rotate(0.4 541 191)" fill="#FFFFFF" stroke-dasharray="3 5"/>
+          <rect x="791" y="180" width="40" height="22" rx="4" transform="rotate(0.4 811 191)" fill="url(#w3cHc)"/>
+          <rect x="67" y="206" width="40" height="22" rx="4" transform="rotate(-0.4 87 217)" fill="#FFFFFF" stroke-dasharray="3 5"/>
+          <rect x="337" y="206" width="40" height="22" rx="4" transform="rotate(-0.4 357 217)" fill="#FFFFFF" stroke-dasharray="3 5"/>
+          <rect x="607" y="206" width="40" height="22" rx="4" transform="rotate(-0.4 627 217)" fill="#FFFFFF" stroke-dasharray="3 5"/>
+          <rect x="113" y="206" width="40" height="22" rx="4" transform="rotate(0.4 133 217)" fill="#FFFFFF" stroke-dasharray="3 5"/>
+          <rect x="383" y="206" width="40" height="22" rx="4" transform="rotate(0.4 403 217)" fill="#FFFFFF" stroke-dasharray="3 5"/>
+          <rect x="653" y="206" width="40" height="22" rx="4" transform="rotate(0.4 673 217)" fill="#FFFFFF" stroke-dasharray="3 5"/>
+          <rect x="159" y="206" width="40" height="22" rx="4" transform="rotate(-0.4 179 217)" fill="#FFFFFF" stroke-dasharray="3 5"/>
+          <rect x="429" y="206" width="40" height="22" rx="4" transform="rotate(-0.4 449 217)" fill="#FFFFFF" stroke-dasharray="3 5"/>
+          <rect x="699" y="206" width="40" height="22" rx="4" transform="rotate(-0.4 719 217)" fill="#FFFFFF" stroke-dasharray="3 5"/>
+          <rect x="205" y="206" width="40" height="22" rx="4" transform="rotate(0.4 225 217)" fill="url(#w3cHc)"/>
+          <rect x="475" y="206" width="40" height="22" rx="4" transform="rotate(0.4 495 217)" fill="#FFFFFF" stroke-dasharray="3 5"/>
+          <rect x="745" y="206" width="40" height="22" rx="4" transform="rotate(0.4 765 217)" fill="url(#w3cHc)"/>
+          <rect x="251" y="206" width="40" height="22" rx="4" transform="rotate(-0.4 271 217)" fill="url(#w3cHc)"/>
+          <rect x="521" y="206" width="40" height="22" rx="4" transform="rotate(-0.4 541 217)" fill="#FFFFFF" stroke-dasharray="3 5"/>
+          <rect x="791" y="206" width="40" height="22" rx="4" transform="rotate(-0.4 811 217)" fill="url(#w3cHc)"/>
+          <rect x="67" y="232" width="40" height="22" rx="4" transform="rotate(0.4 87 243)" fill="#FFFFFF" stroke-dasharray="3 5"/>
+          <rect x="337" y="232" width="40" height="22" rx="4" transform="rotate(0.4 357 243)" fill="#F0B260"/>
+          <rect x="607" y="232" width="40" height="22" rx="4" transform="rotate(0.4 627 243)" fill="#F0B260"/>
+          <rect x="113" y="232" width="40" height="22" rx="4" transform="rotate(-0.4 133 243)" fill="#FFFFFF" stroke-dasharray="3 5"/>
+          <rect x="383" y="232" width="40" height="22" rx="4" transform="rotate(-0.4 403 243)" fill="#F0B260"/>
+          <rect x="653" y="232" width="40" height="22" rx="4" transform="rotate(-0.4 673 243)" fill="#F0B260"/>
+          <rect x="159" y="232" width="40" height="22" rx="4" transform="rotate(0.4 179 243)" fill="#FFFFFF" stroke-dasharray="3 5"/>
+          <rect x="429" y="232" width="40" height="22" rx="4" transform="rotate(0.4 449 243)" fill="#FFFFFF" stroke-dasharray="3 5"/>
+          <rect x="699" y="232" width="40" height="22" rx="4" transform="rotate(0.4 719 243)" fill="#FFFFFF" stroke-dasharray="3 5"/>
+          <rect x="205" y="232" width="40" height="22" rx="4" transform="rotate(-0.4 225 243)" fill="url(#w3cHc)"/>
+          <rect x="475" y="232" width="40" height="22" rx="4" transform="rotate(-0.4 495 243)" fill="#F0B260"/>
+          <rect x="745" y="232" width="40" height="22" rx="4" transform="rotate(-0.4 765 243)" fill="#F0B260"/>
+          <rect x="251" y="232" width="40" height="22" rx="4" transform="rotate(0.4 271 243)" fill="url(#w3cHc)"/>
+          <rect x="521" y="232" width="40" height="22" rx="4" transform="rotate(0.4 541 243)" fill="#F0B260"/>
+          <rect x="791" y="232" width="40" height="22" rx="4" transform="rotate(0.4 811 243)" fill="#F0B260"/>
+        </g>
+
+        <text class="w3cS" x="87" y="94" text-anchor="middle">id</text>
+        <text class="w3cS" x="133" y="94" text-anchor="middle">city</text>
+        <text class="w3cS" x="179" y="94" text-anchor="middle">zip</text>
+        <text class="w3cS" x="225" y="94" text-anchor="middle">state</text>
+        <text class="w3cS" x="271" y="94" text-anchor="middle">region</text>
+        <text class="w3cS" x="357" y="94" text-anchor="middle">id</text>
+        <text class="w3cS" x="403" y="94" text-anchor="middle">city</text>
+        <text class="w3cS" x="449" y="94" text-anchor="middle">zip</text>
+        <text class="w3cS" x="495" y="94" text-anchor="middle">state</text>
+        <text class="w3cS" x="541" y="94" text-anchor="middle">region</text>
+        <text class="w3cS" x="627" y="94" text-anchor="middle">id</text>
+        <text class="w3cS" x="673" y="94" text-anchor="middle">city</text>
+        <text class="w3cS" x="719" y="94" text-anchor="middle">zip</text>
+        <text class="w3cS" x="765" y="94" text-anchor="middle">state</text>
+        <text class="w3cS" x="811" y="94" text-anchor="middle">region</text>
+        <text class="w3cL" x="56" y="117" text-anchor="end">S</text>
+        <text class="w3cL" x="56" y="143" text-anchor="end">SE</text>
+        <text class="w3cL" x="56" y="169" text-anchor="end">S</text>
+        <text class="w3cL" x="56" y="195" text-anchor="end">NE</text>
+        <text class="w3cL" x="56" y="221" text-anchor="end">CO</text>
+        <text class="w3cL" x="56" y="247" text-anchor="end">S</text>
+        <text class="w3cH" x="64" y="56">Wide: the tag grant</text>
+        <text class="w3cS" x="64" y="74">domain customers, public, all rows</text>
+        <text class="w3cH" x="334" y="56">Narrow: the data cell filter</text>
+        <text class="w3cS" x="334" y="74">South rows only, zip excluded</text>
+        <text class="w3cH" x="604" y="56">Read: the union of both</text>
+        <text class="w3cS" x="604" y="74">every cell either grant allows</text>
+        <text class="w3cV" x="314" y="186" text-anchor="middle">+</text>
+        <text class="w3cV" x="584" y="186" text-anchor="middle">=</text>
+        <text class="w3cS" x="64" y="282">state and region, all 3,000 rows</text>
+        <text class="w3cS" x="334" y="282">398 rows, four columns</text>
+        <text class="w3cB" x="604" y="282">city for 398 rows, zip for none</text>
+        <text class="w3cN" x="30" y="314">Keep the old pii tag grant instead of the public one, and the union is every PII cell again: 6,000.</text>
+      </svg>
+      <figcaption>🔍 Click to zoom - grants add up cell by cell; the narrow filter only decides when the wide grant has been cut down first</figcaption>
+    </figure>
+
+    <details class="card">
+      <summary><span class="mode live">Live</span>The hard limits<span class="mini">3 min</span><span class="caret">▶</span></summary>
+      <div class="body">
+        <table class="clean">
+          <tr><th>Limit</th><th>What it means for Ironbark Freight (constructed)</th></tr>
+          <tr><td>No views, no resource links</td><td>Cell filters defined on a table do not apply to a view of it, and views carry no column-level permissions. A view over <code>customers</code> would need its own access decision</td></tr>
+          <tr><td>No column filtering on partition keys</td><td><code>orders</code> is partitioned by <code>purchase_month</code>, so that column can be cut by rows but never excluded</td></tr>
+          <tr><td>No joins, no column-to-column</td><td>A row filter sees one table. To filter <code>orders</code> by region, the region has to be a column <em>on orders</em>. Ironbark's Gold orders table carries <code>customer_region</code> for exactly this reason: a constructed design decision made when the Gold layer was built</td></tr>
+          <tr><td><code>SELECT INTO</code></td><td>Not supported with row or cell filtering</td></tr>
+          <tr><td>Athena for Apache Spark</td><td>Does not support querying catalog tables with Lake Formation permissions. Governed reads go through Athena SQL</td></tr>
+        </table>
+      </div>
+    </details>
+
+    <details class="card">
+      <summary><span class="mode live">Live</span>The filter that did nothing: union<span class="mini">2 min</span><span class="caret">▶</span></summary>
+      <div class="body">
+        <p>Lake Formation evaluates permissions as a union of all the policies for that user, and a tag grant and a named grant on the same resource combine as a union too. So if the support app keeps session 2's grant, <code>domain in (orders, customers) AND sensitivity in (public, internal, pii)</code>, and you add a South-only filter, it reads every city and zip in every region exactly as before. The filter is correct and changes nothing. The figure above draws the fix: shrink the wide grant to <code>domain in (customers) AND sensitivity in (public)</code>, so the only route to a city is the filter.</p>
+        <p>Rule of thumb: before writing a filter, list every grant the principal already holds on that table, by name and by tag. If any of them reaches the columns or rows you are trying to hide, the filter is decorative until that grant changes.</p>
+      </div>
+    </details>
+
+    <details class="card">
+      <summary><span class="mode self">Self-study</span>Where AWS pages disagree, and a metadata leak<span class="mini">3 min</span><span class="caret">▶</span></summary>
+      <div class="body">
+        <table class="clean">
+          <tr><th>Question</th><th>One AWS page</th><th>Another AWS page</th></tr>
+          <tr><td>Nested columns</td><td>Data filtering limitations: cell-level security is not supported on nested columns, views and resource links</td><td>Data filtering overview: Athena, EMR and Redshift Spectrum support row- and column-level security on Lake Formation managed nested tables, and filters can be defined on nested columns</td></tr>
+          <tr><td>Grant option with column filtering</td><td>Data filtering limitations: to grant SELECT with the grant option and column filtering, you must use an include list</td><td>Permissions reference: you can't include the grant option if column filtering is applied</td></tr>
+        </table>
+        <p>Neither disagreement is settled by the documentation. If your design depends on a nested-column filter or on passing a filtered grant onward, test it in a lab account and record what you saw, with the date.</p>
+        <p>One more edge, from Athena's considerations page: for tables using Avro or a custom SerDe, users can access metadata describing all columns, including the columns they have no permission to read. The data stays hidden; the column names and types do not.</p>
+      </div>
+    </details>
+
+    <div class="callout example">
+      <span class="ex-pill">Real world</span>
+      <p><strong>"We filtered the table, so the view is safe" is a myth the docs correct.</strong> Athena's limitations page says cell filters defined on a table do not apply to a view for that table. A BI team that builds a convenient view over a filtered customers table has, as far as the filter is concerned, built a new door. Govern the view as its own resource, or do not grant it to anyone the filter was meant to restrict.</p>
+    </div>
+  </section>
+
+  <section class="section" id="demo-1">
+    <div class="section-kicker">
+      <span class="klabel">Build-along</span>
+      <h2>Write three data cell filters</h2>
+      <span class="tag demo">★ 22 min · everyone builds</span>
+    </div>
+    <p class="lede">Constructed Ironbark Freight example. You will narrow the customer-support app from "every customer" to "South-region customers, city but no zip", in the order a careful admin would: intent, then the wide grant, then the filters, then a measurement. The measurement runs on the same 3,000 real Olist orders and their customers used since session 1; 398 of those customers live in the South region (the Brazilian states PR, RS and SC). The filters, grants and role are constructed, and no command below was run against AWS.</p>
+
+    <figure class="zoomable">
+      <svg viewBox="0 0 880 296" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Three filter cards. Card 1, support_south_customers on customers: rows where customer_region = 'S', all columns except customer_zip_prefix, which makes it cell-level. Card 2, support_south_orders on orders: rows where customer_region = 'S', all columns, row-level. Card 3, finance_no_vouchers on payments: rows where payment_type is not voucher, all columns, row-level, illustrative and not on the bench.">
+        <defs>
+          <filter id="w3dSk" x="-3%" y="-3%" width="106%" height="106%"><feTurbulence type="fractalNoise" baseFrequency="0.02" numOctaves="2" seed="74" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="2.4" xChannelSelector="R" yChannelSelector="G"/></filter>
+        </defs>
+        <style>
+          .w3dK { font: 700 12px ui-monospace, Menlo, monospace; fill: #1A2925; }
+          .w3dC { font: 700 11px ui-monospace, Menlo, monospace; fill: #1A2925; }
+          .w3dL { font: 600 12px Inter, sans-serif; fill: #1A2925; }
+          .w3dS { font: 400 11px Inter, sans-serif; fill: #4D605A; }
+          .w3dA { font: 700 11px Inter, sans-serif; fill: #2B4A42; }
+          .w3dB { font: 800 11px Inter, sans-serif; fill: #6B3C00; }
+          .w3dN { font: 400 12px Inter, sans-serif; fill: #4D605A; }
+        </style>
+
+        <text class="w3dA" x="30" y="32">THE THREE FILTERS, AS CARDS (CONSTRUCTED)</text>
+
+        <g filter="url(#w3dSk)" fill="none" stroke="#1A2925" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="30" y="50" width="260" height="200" rx="12" transform="rotate(-0.8 160 150)" fill="#FFFFFF"/>
+          <rect x="310" y="50" width="260" height="200" rx="12" transform="rotate(0.6 440 150)" fill="#FFFFFF"/>
+          <rect x="590" y="50" width="260" height="200" rx="12" transform="rotate(-0.5 720 150)" fill="#EDF5F2" stroke-dasharray="7 6"/>
+          <rect x="46" y="208" width="100" height="26" rx="7" transform="rotate(-2 96 221)" fill="#F0B260"/>
+          <rect x="326" y="208" width="100" height="26" rx="7" transform="rotate(1.5 376 221)" fill="#EDF5F2"/>
+          <rect x="606" y="208" width="100" height="26" rx="7" transform="rotate(-1.5 656 221)" fill="#FFFFFF"/>
+        </g>
+
+        <text class="w3dK" x="46" y="76">support_south_customers</text>
+        <text class="w3dS" x="46" y="96">table: customers</text>
+        <text class="w3dA" x="46" y="122">ROWS</text>
+        <text class="w3dC" x="46" y="140">customer_region = 'S'</text>
+        <text class="w3dA" x="46" y="166">COLUMNS</text>
+        <text class="w3dS" x="46" y="184">all except customer_zip_prefix</text>
+        <text class="w3dB" x="60" y="226">cell-level</text>
+
+        <text class="w3dK" x="326" y="76">support_south_orders</text>
+        <text class="w3dS" x="326" y="96">table: orders</text>
+        <text class="w3dA" x="326" y="122">ROWS</text>
+        <text class="w3dC" x="326" y="140">customer_region = 'S'</text>
+        <text class="w3dA" x="326" y="166">COLUMNS</text>
+        <text class="w3dS" x="326" y="184">all columns</text>
+        <text class="w3dL" x="340" y="226">row-level</text>
+
+        <text class="w3dK" x="606" y="76">finance_no_vouchers</text>
+        <text class="w3dS" x="606" y="96">payments · yours, not on the bench</text>
+        <text class="w3dA" x="606" y="122">ROWS</text>
+        <text class="w3dC" x="606" y="140">payment_type &lt;&gt; 'voucher'</text>
+        <text class="w3dA" x="606" y="166">COLUMNS</text>
+        <text class="w3dS" x="606" y="184">all columns</text>
+        <text class="w3dL" x="620" y="226">row-level</text>
+
+        <text class="w3dN" x="30" y="282">Filters 1 and 2 go to the support app's role. Filter 3 is an exercise: illustrative, not on the bench.</text>
+      </svg>
+      <figcaption>🔍 Click to zoom - every filter is a row rule plus a column rule; the pair decides whether it is row-, column- or cell-level</figcaption>
+    </figure>
+
+    <div class="steps">
+      <div class="step">
+        <p><strong>State the intent, from session 1's sheet.</strong> Write it in words a reviewer can check before writing anything AWS will read. Every later step is tested against this sentence.</p>
+        <div class="prompt-box good"><span class="label">★ Step 1 · the support app's intent (constructed)</span>Principal  arn:aws:iam::111122223333:role/ironbark-support-app
+Purpose    answer delivery questions for South-region customers
+orders     South-region rows only, all columns
+customers  South-region rows only; city yes; zip prefix never
+payments   nothing</div>
+      </div>
+      <div class="step">
+        <p><strong>Shrink the wide tag grant first.</strong> Remove the support app's session 2 grant that includes <code>pii</code>, and replace it with one that reaches only public columns of customers. Why first: grants are a union, so while the <code>pii</code> grant stands, no filter can hide a single city. The orders grant goes too; filter 2 will bring back the South rows of orders.</p>
+        <div class="prompt-box good"><span class="label">★ Step 2 · revoke and re-grant, illustrative (not run against AWS)</span>aws lakeformation revoke-permissions \
+  --principal DataLakePrincipalIdentifier=arn:aws:iam::111122223333:role/ironbark-support-app \
+  --permissions SELECT \
+  --resource '{"LFTagPolicy":{"ResourceType":"TABLE","Expression":[
+      {"TagKey":"domain","TagValues":["orders","customers"]},
+      {"TagKey":"sensitivity","TagValues":["public","internal","pii"]}]}}'
+
+aws lakeformation grant-permissions \
+  --principal DataLakePrincipalIdentifier=arn:aws:iam::111122223333:role/ironbark-support-app \
+  --permissions SELECT \
+  --resource '{"LFTagPolicy":{"ResourceType":"TABLE","Expression":[
+      {"TagKey":"domain","TagValues":["customers"]},
+      {"TagKey":"sensitivity","TagValues":["public"]}]}}'</div>
+      </div>
+      <div class="step">
+        <p><strong>Write filter 1 and grant it.</strong> South rows of customers, zip prefix excluded: cell-level. The JSON is spread over lines here for reading; the single quotes around <code>S</code> are PartiQL's string quotes, which the shell needs escaped as <code>'\''</code> inside a single-quoted argument. Then grant SELECT on the filter itself, as a named resource.</p>
+        <div class="prompt-box good"><span class="label">★ Step 3 · filter 1, illustrative (not run against AWS)</span>aws lakeformation create-data-cells-filter --table-data '{
+  "TableCatalogId": "111122223333",
+  "DatabaseName":   "ironbark_gold",
+  "TableName":      "customers",
+  "Name":           "support_south_customers",
+  "RowFilter":      { "FilterExpression": "customer_region = '\''S'\''" },
+  "ColumnWildcard": { "ExcludedColumnNames": ["customer_zip_prefix"] }
+}'
+
+aws lakeformation grant-permissions \
+  --principal DataLakePrincipalIdentifier=arn:aws:iam::111122223333:role/ironbark-support-app \
+  --permissions SELECT \
+  --resource '{"DataCellsFilter":{"TableCatalogId":"111122223333",
+      "DatabaseName":"ironbark_gold","TableName":"customers",
+      "Name":"support_south_customers"}}'</div>
+      </div>
+      <div class="step">
+        <p><strong>Write filter 2.</strong> South rows of orders, every column: row-level. This only works because orders carries <code>customer_region</code> itself; a row filter cannot join to customers to find the region.</p>
+        <div class="prompt-box good"><span class="label">★ Step 4 · filter 2, illustrative (not run against AWS)</span>aws lakeformation create-data-cells-filter --table-data '{
+  "TableCatalogId": "111122223333",
+  "DatabaseName":   "ironbark_gold",
+  "TableName":      "orders",
+  "Name":           "support_south_orders",
+  "RowFilter":      { "FilterExpression": "customer_region = '\''S'\''" },
+  "ColumnWildcard": { "ExcludedColumnNames": [] }
+}'
+# then grant SELECT on this filter to ironbark-support-app, as in step 3</div>
+      </div>
+      <div class="step">
+        <p><strong>Measure it, as the support app.</strong> Switch between the two settings. The widget runs three of the support app's queries on the real rows and counts every personal data value that comes back. Grants and filters are constructed; the rows are real.</p>
+        <div class="lfa-bench" data-mode="filters"></div>
+        <div class="prompt-box good"><span class="label">★ Step 5 · what the widget prints (computed on the widget)</span>TAG GRANT ONLY (PII INCLUDED)
+Customer list                ran    3,000 rows   all 5 columns              6,000 PII values
+Customers per zip prefix     ran    2,462 rows   distinct zip prefixes      3,000 PII values
+Support lookup, one month    ran      198 rows                                198 PII values
+Support app PII cells: 6,000 (city 3,000, zip prefix 3,000)
+
+PUBLIC TAG GRANT + TWO DATA CELL FILTERS
+Customer list                ran    3,000 rows   removed: customer_zip_prefix  398 PII values
+Customers per zip prefix     fails  column not permitted (error text modelled)
+Support lookup, one month    ran       19 rows                                 19 PII values
+Support app PII cells: 398 (city 398, zip prefix 0)</div>
+        <p>Read the customer list line slowly. It still returns 3,000 rows: the public tag grant shows every customer's state and region, and the filter adds the city for the 398 South-region rows only. That is the union from Part 3 working in your favour. On the session 6 bench this is rung 4, and its total across all five personas is 398, all of it the support app's. One honest cost note: the row filter's region column is read too, and a row filter skips no file, so a filter does not lower bytes scanned. Session 4 deals with bytes.</p>
+      </div>
+      <div class="step">
+        <p><strong>Write filter 3 yourself.</strong> Pick a table, a principal and a rule, then check it against the row filter rules in Part 2. Here is one worked answer to compare with yours. It is illustrative only: Ironbark's bench has no such filter, and the widget does not run it.</p>
+        <div class="prompt-box good"><span class="label">★ Step 6 · filter 3, a worked check (illustrative, not on the bench)</span>Name        finance_no_vouchers
+Table       ironbark_gold.payments
+Rows        payment_type &lt;&gt; 'voucher'
+Columns     all columns (ExcludedColumnNames: [])
+Level       row-level
+
+Check
+  operator &lt;&gt; is on the supported list         yes
+  no function call, column against a constant     yes
+  string constant in single quotes, exact case    yes
+  under 2048 characters (25 characters)           yes
+  column type STRING, not array or map            yes</div>
+      </div>
+    </div>
+
+    <div class="callout tip">
+      <p><strong>Filters were the right tool here, and only here.</strong> The operations analyst's problem was whole columns, and tags solved it without a single filter. The support app's problem was rows, which only a filter can express. Keep filters for the cuts tags cannot make: each one is a named object someone has to review, and up to 100 of them per principal per table is a limit, not a target.</p>
+    </div>
+  </section>
+
+  <section class="section" id="exercise">
+    <div class="section-kicker">
+      <span class="klabel">Homework</span>
+      <h2>Before session 4</h2>
+      <span class="tag exercise">30 min</span>
+    </div>
+    <ol>
+      <li><strong>Find a row cut in your own data.</strong> Name one reader that needs only some rows of a table holding personal data, and write the row filter it would need. Then check it against the operator list and the 2048-character limit.</li>
+      <li><strong>Test for the join problem.</strong> Does the column your filter needs live on the table being filtered? If not, write down which pipeline would have to add it, and who owns that pipeline.</li>
+      <li><strong>List every grant before the filter.</strong> For the same reader, list every grant it holds on that table, by name and by tag. Mark any that would make your filter decorative.</li>
+      <li><strong>Hunt the renames and the views.</strong> Find one column in a sensitive table renamed in the last year, and one view built over a sensitive table. For each, write who would notice if access widened.</li>
+    </ol>
+  </section>
+
+  <section class="section" id="quiz">
+    <div class="section-kicker">
+      <span class="klabel">Check yourself</span>
+      <h2>Three questions</h2>
+    </div>
+    <p>Clear all three and session 3 gets stamped in your passport.</p>
+
+    <div class="quiz-q" data-answer="3">
+      <p class="qtext">1 · The support app holds a data cell filter on <code>customers</code> for South-region rows, and also an old tag grant that covers every column of <code>customers</code>, <code>pii</code> included. What does it read?</p>
+      <button class="qopt" type="button">A · South-region rows only: the filter is narrower, so it wins</button>
+      <button class="qopt" type="button">B · Nothing: two conflicting grants cancel out</button>
+      <button class="qopt" type="button">C · Only the cells both grants allow</button>
+      <button class="qopt" type="button">D · Everything the wider tag grant allows: every row and every column, because grants combine as a union</button>
+      <p class="qwhy">Lake Formation evaluates permissions as a union, and tag grants and named grants combine as a union too. The filter narrows only after the wider grant is removed or shrunk.</p>
+    </div>
+
+    <div class="quiz-q" data-answer="0">
+      <p class="qtext">2 · A colleague proposes the row filter <code>delivered_date &gt; estimated_date</code>, and another proposes <code>upper(customer_region) = 'S'</code>. Are they allowed?</p>
+      <button class="qopt" type="button">A · Neither: row filters cannot compare a column with another column, and cannot call functions</button>
+      <button class="qopt" type="button">B · Both, as long as each stays under 2048 characters</button>
+      <button class="qopt" type="button">C · The first only: comparisons are fine, functions are not</button>
+      <button class="qopt" type="button">D · The second only: functions are fine, column comparisons are not</button>
+      <p class="qwhy">A row filter is a restricted PartiQL WHERE clause: column against constant, from a listed set of operators, with no user-defined or standard functions. The length limit applies on top of these rules.</p>
+    </div>
+
+    <div class="quiz-q" data-answer="2">
+      <p class="qtext">3 · A filter has the row expression <code>customer_region = 'S'</code> and an exclude list naming <code>customer_zip_prefix</code>. Which security level does it give?</p>
+      <button class="qopt" type="button">A · Column-level</button>
+      <button class="qopt" type="button">B · Row-level</button>
+      <button class="qopt" type="button">C · Cell-level: a row expression together with a column list</button>
+      <button class="qopt" type="button">D · Table-level</button>
+      <p class="qwhy">The AWS documentation says including or excluding columns and also providing a row filter expression establishes cell-level security. All columns with a row expression is row-level; a column list with all rows is column-level.</p>
+    </div>
+
+    <p class="quiz-score"></p>
+  </section>
+
+  <section class="section" id="official">
+    <div class="section-kicker">
+      <span class="klabel">Sources covered</span>
+      <h2>What this session teaches, and where it came from</h2>
+    </div>
+    <div class="covered">
+      <div class="covered-row"><span class="status pill solid">✓</span><span class="name">Lake Formation Developer Guide: permissions reference, column-level SELECT</span><span class="note">Include and exclude lists, partial-SELECT restrictions, the engine applies the filter, glue:GetTable shows allowed columns; read at source 2026-11-30</span></div>
+      <div class="covered-row"><span class="status pill solid">✓</span><span class="name">Lake Formation Developer Guide: data filtering and cell-level security</span><span class="note">Three levels from one feature, what a filter holds, SELECT only, rows to include; read at source 2026-11-30</span></div>
+      <div class="covered-row"><span class="status pill solid">✓</span><span class="name">Lake Formation Developer Guide: data filtering limitations, PartiQL support, row-filtering prerequisites</span><span class="note">Operators, no functions, column against constant, under 2048 characters, no array or map, 100 per principal per table, all rows prevails, partition keys, SELECT INTO, engine version 3, four IAM actions; read at source 2026-11-30</span></div>
+      <div class="covered-row"><span class="status pill solid">✓</span><span class="name">Athena User Guide: how Athena accesses Lake Formation data, considerations and limitations</span><span class="note">Access denied, the allowed column list, views not covered, Avro and custom SerDe metadata, the rename known issue from the Lake Formation known-issues page; read at source 2026-11-30</span></div>
+      <div class="covered-row"><span class="status pill light">◐</span><span class="name">Nested columns, grant option with column filtering, SELECT * output</span><span class="note">Two AWS pages disagree on each of the first two, and no page states the third; taught as open, not resolved</span></div>
+      <div class="covered-row"><span class="status pill solid">✓</span><span class="name">The filters widget</span><span class="note">Real Olist rows (CC BY-NC-SA 4.0); the tag grants, the two filters and the error text for a named excluded column are constructed or modelled</span></div>
+      <div class="covered-row"><span class="status pill solid">✓</span><span class="name">Ironbark Freight</span><span class="note">Constructed example; the role, the filters, the region column on orders and every command are invented, and no command on this page was run against AWS</span></div>
+    </div>
+    <p class="mono" style="margin-top:14px">Every fact on this page, and its verification tier, is recorded in the course's source map.</p>
+  </section>
+
+  <section class="cheat" id="cheatsheet">
+    <h3>Session 3 cheat sheet <span>· pin this</span></h3>
+    <div class="grid-2">
+      <div class="cheat-item"><b>Column lists</b><span>Include = only these. Exclude = all but these. Athena applies the list Lake Formation hands it, and fails closed.</span></div>
+      <div class="cheat-item"><b>One filter, three levels</b><span>Columns + all rows = column-level. All columns + row rule = row-level. Both = cell-level.</span></div>
+      <div class="cheat-item"><b>Row filter grammar</b><span>Column against constant, listed operators, no functions, no joins, under 2048 characters.</span></div>
+      <div class="cheat-item"><b>Union</b><span>Grants add up. Shrink the wide grant before the filter, or the filter does nothing.</span></div>
+      <div class="cheat-item"><b>Blind spots</b><span>Views, resource links, partition-key columns, SELECT INTO, Athena Spark. Renames un-exclude a column.</span></div>
+      <div class="cheat-item"><b>Prerequisites</b><span>Athena engine version 3, four extra lakeformation IAM actions, SELECT only, 100 filters per principal per table.</span></div>
+    </div>
+  </section>
+
+  <div class="callout next">
+    <span class="nx-pill">Next session</span>
+    <p>The support app now reads 398 personal data values instead of 6,000, yet each lookup still scans the whole customers table, because a filter decides what comes back, not what is read. Session 4 turns to cost and blast radius: Athena workgroups, per-query byte limits that cancel a runaway query, and why a cancelled query is still billed.</p>
+  </div>
+
+  <footer class="pagefoot">
+    <span>Session 3 of 6 · learn-lake-formation-athena-with-phoebe · by Phoebe Fu &nbsp;·&nbsp; 📚 <a href="https://phoebefu6.github.io/learn-with-phoebe/">Learn with Phoebe ↗</a></span>
+    <span><a href="02-lf-tags-grant-by-label.html">← Prev: LF-Tags: grant by label, not by table</a> &nbsp;·&nbsp; <a href="04-athena-workgroups-and-byte-limits.html">Next: Athena workgroups and byte limits →</a></span>
+  </footer>
+
+</main>
+
+<script src="../assets/lfa-sample.js?v=1"></script>
+<script src="../assets/lfa-live.js?v=1"></script>
+<script src="../assets/app.js?v=2"></script>
+</body>
+</html>

@@ -1,0 +1,638 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<!-- social:start -->
+<meta name="description" content="Session 2 of 6. LF-Tags in Lake Formation: grant on tag values instead of named tables, how tags flow from database to table to column and how a column overrides them, how AND and OR expressions match, the limits, and the risk a single wrong tag carries.">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Learn with Phoebe">
+<meta property="og:title" content="LF-Tags: grant by label, not by table - learn lake formation athena with phoebe">
+<meta property="og:description" content="Session 2 of 6. Three tag keys, inheritance with overrides, four tag grants instead of 94 named ones, and the mis-tag that hands a PII column to everyone.">
+<meta property="og:url" content="https://phoebefu6.github.io/learn-lake-formation-athena-with-phoebe/courses/02-lf-tags-grant-by-label.html">
+<meta property="og:image" content="https://phoebefu6.github.io/learn-lake-formation-athena-with-phoebe/assets/og-cover.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="LF-Tags: grant by label, not by table - learn lake formation athena with phoebe">
+<meta name="twitter:description" content="Session 2 of 6. Label the columns once, grant on the labels, and watch what one wrong label does.">
+<meta name="twitter:image" content="https://phoebefu6.github.io/learn-lake-formation-athena-with-phoebe/assets/og-cover.png">
+<!-- social:end -->
+<title>Session 2 · LF-Tags: grant by label, not by table - learn lake formation athena with phoebe</title>
+<link rel="stylesheet" href="../assets/style.css?v=4">
+</head>
+<body>
+
+<div class="toolbar">
+  <div class="wrap">
+    <span class="crumb"><a href="../index.html">learn-lake-formation-athena-with-phoebe</a> / Session 2 of 6</span>
+    <button class="btn" id="toggle-all" type="button">Expand all</button>
+    <button class="btn primary" id="zoom-toggle" type="button">Projector zoom: off</button>
+  </div>
+</div>
+
+<header class="masthead">
+  <div class="wrap">
+    <div class="eyebrow">Learn Lake Formation &amp; Governed Athena with Phoebe · Session 2 of 6</div>
+    <h1>LF-Tags: grant by <span class="accent">label</span>, not by table</h1>
+    <p class="sub">Last session's table grants left the operations analyst reading every customer's city and zip code: 6,000 personal data values, because a table grant carries every column. Naming columns table by table fixes it for three tables and drowns you at forty. Lake Formation offers a different shape: put labels on the data, called LF-Tags, and write grants against the labels. Tonight we label Ironbark's Gold tables with three keys, watch the labels flow from database to table to column, and count what that saves and what it risks.</p>
+    <div class="chip-row">
+      <span class="chip level">🟢 Foundations</span>
+      <span class="chip audience">Data leaders and analysts who know SQL and the medallion layers</span>
+      <span class="chip audience">No AWS account needed: everything runs on the page</span>
+      <span class="chip time">45 min</span>
+    </div>
+    <div class="agenda">
+      <span class="a1" style="flex:1">0-3 · Welcome</span>
+      <span class="a2" style="flex:4">3-18 · Labels, inheritance, expressions</span>
+      <span class="a3" style="flex:5">18-40 · Build-along: tag the Gold tables</span>
+      <span class="a4" style="flex:1">40-45 · Q&amp;A</span>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+
+  <section class="section" id="intro">
+    <div class="section-kicker">
+      <span class="klabel">Part 0</span>
+      <h2>Where we start</h2>
+    </div>
+    <p class="lede">Session 1 ended with Ironbark Freight's access sheet and two gaps on it. The operations analyst should see customers without city or zip, and reads both. The customer-support app should see South-region customers with a city and no zip, and reads every row of both. Tonight closes the first gap. The tool is the LF-Tag: a key and a value, such as <code>sensitivity=pii</code>, attached to a database, a table or a column. A grant then says "SELECT on whatever carries these values", and Lake Formation works out which columns that means. The running case stays the Constructed Ironbark Freight example; the tag behaviour is real, read from the AWS documentation on 2026-11-30.</p>
+
+    <div class="legend">
+      <span class="pill">🎫 Clear all three quiz questions to stamp your passport</span>
+      <span class="pill">Live = presented in the 45 minutes</span>
+      <span class="pill">Self-study = the full depth, after class</span>
+      <span class="pill">★ Build-along = do it yourself, in the page</span>
+    </div>
+
+    <div class="callout win">
+      <p><strong>★ What you walk out with tonight.</strong> A three-key tag ontology for Ironbark's Gold tables (domain, sensitivity, tier), the four tag grants that replace a pile of table-by-table column lists, the operations analyst's personal data reading dropped from 6,000 values to 0, an honest count of tag grants against hand grants at 40 tables, and a clear picture of the one way tags fail: a wrong value on one column.</p>
+    </div>
+  </section>
+
+  <section class="section" id="part-1">
+    <div class="section-kicker">
+      <span class="klabel">Part 1 · covers LF-Tag based access control</span>
+      <h2>Grant by label</h2>
+      <span class="tag concept">5 min live</span>
+    </div>
+    <p class="lede">With named grants, you list resources: SELECT on this table, these columns. With LF-Tag based access control (LF-TBAC), you grant on tag values, and the AWS documentation says Lake Formation allows the operation when the principal holds a tag value that matches the resource's tag value. Each LF-Tag is a key-value pair, and one key can define many values: <code>sensitivity</code> can hold <code>public</code>, <code>internal</code> and <code>pii</code>. The grant never names a table, so a table added next month is covered the moment someone tags it.</p>
+
+    <figure class="zoomable">
+      <svg viewBox="0 0 880 352" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="The operations analyst's tag grant, domain in orders or customers AND sensitivity in public or internal, matched against Ironbark's columns. It matches all 10 orders columns (orders, internal), customers.customer_id (customers, internal) and customer_state and customer_region (customers, public). It does not match customer_city and customer_zip_prefix (customers, pii) or the 4 payments columns (finance, internal).">
+        <defs>
+          <filter id="w2aSk" x="-3%" y="-3%" width="106%" height="106%"><feTurbulence type="fractalNoise" baseFrequency="0.02" numOctaves="2" seed="52" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="2.4" xChannelSelector="R" yChannelSelector="G"/></filter>
+          <marker id="w2aAr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M1 1 L9 5 L1 9" fill="none" stroke="#1A2925" stroke-width="1.6" stroke-linecap="round"/></marker>
+        </defs>
+        <style>
+          .w2aH { font: 800 12px Inter, sans-serif; fill: #1A2925; }
+          .w2aL { font: 600 12px Inter, sans-serif; fill: #1A2925; }
+          .w2aS { font: 400 11px Inter, sans-serif; fill: #4D605A; }
+          .w2aA { font: 700 11px Inter, sans-serif; fill: #2B4A42; }
+          .w2aB { font: 800 11px Inter, sans-serif; fill: #6B3C00; }
+          .w2aN { font: 400 12px Inter, sans-serif; fill: #4D605A; }
+        </style>
+
+        <text class="w2aA" x="30" y="32">ONE TAG GRANT, MATCHED AGAINST EVERY COLUMN'S TAGS</text>
+
+        <g filter="url(#w2aSk)" fill="none" stroke="#1A2925" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="30" y="112" width="270" height="142" rx="12" transform="rotate(-0.6 165 183)" fill="#F0B260"/>
+          <rect x="430" y="52" width="420" height="44" rx="9" transform="rotate(0.4 640 74)" fill="#EDF5F2"/>
+          <rect x="430" y="104" width="420" height="44" rx="9" transform="rotate(-0.4 640 126)" fill="#EDF5F2"/>
+          <rect x="430" y="156" width="420" height="44" rx="9" transform="rotate(0.3 640 178)" fill="#FFFFFF" stroke-dasharray="6 5"/>
+          <rect x="430" y="208" width="420" height="44" rx="9" transform="rotate(-0.3 640 230)" fill="#EDF5F2"/>
+          <rect x="430" y="260" width="420" height="44" rx="9" transform="rotate(0.4 640 282)" fill="#FFFFFF" stroke-dasharray="6 5"/>
+          <path d="M304 170 C 360 150, 380 80, 426 74" marker-end="url(#w2aAr)"/>
+          <path d="M304 180 C 360 170, 380 128, 426 126" marker-end="url(#w2aAr)"/>
+          <path d="M304 196 C 360 204, 380 228, 426 230" marker-end="url(#w2aAr)"/>
+        </g>
+
+        <text class="w2aH" x="46" y="138">Tag grant · Operations analyst</text>
+        <text class="w2aB" x="46" y="164">domain in (orders, customers)</text>
+        <text class="w2aH" x="46" y="186">AND</text>
+        <text class="w2aB" x="46" y="208">sensitivity in (public, internal)</text>
+        <text class="w2aL" x="46" y="236">SELECT, no table named</text>
+
+        <text class="w2aL" x="444" y="70">orders · all 10 columns</text>
+        <text class="w2aS" x="444" y="87">domain=orders · sensitivity=internal</text>
+        <text class="w2aA" x="836" y="70" text-anchor="end">matches</text>
+        <text class="w2aL" x="444" y="122">customers.customer_id</text>
+        <text class="w2aS" x="444" y="139">domain=customers · sensitivity=internal</text>
+        <text class="w2aA" x="836" y="122" text-anchor="end">matches</text>
+        <text class="w2aL" x="444" y="174">customer_city, customer_zip_prefix</text>
+        <text class="w2aS" x="444" y="191">domain=customers · sensitivity=pii</text>
+        <text class="w2aS" x="836" y="174" text-anchor="end">no match</text>
+        <text class="w2aL" x="444" y="226">customer_state, customer_region</text>
+        <text class="w2aS" x="444" y="243">domain=customers · sensitivity=public</text>
+        <text class="w2aA" x="836" y="226" text-anchor="end">matches</text>
+        <text class="w2aL" x="444" y="278">payments · all 4 columns</text>
+        <text class="w2aS" x="444" y="295">domain=finance · sensitivity=internal</text>
+        <text class="w2aS" x="836" y="278" text-anchor="end">no match</text>
+
+        <text class="w2aN" x="30" y="332">Dashed = the grant does not reach it. The PII columns drop out because of their label, not their name.</text>
+      </svg>
+      <figcaption>🔍 Click to zoom - a tag grant is a question asked of every column's labels; the answer decides access, and no table is ever named</figcaption>
+    </figure>
+
+    <details class="card" open>
+      <summary><span class="mode live">Live</span>Multiply versus add<span class="mini">3 min</span><span class="caret">▶</span></summary>
+      <div class="body">
+        <p>The LF-TBAC page gives the arithmetic in one line. With the named resource method, the number of grants is <code>n(P) x n(R)</code>: principals times resources. With LF-TBAC and a single LF-Tag, it is <code>n(P) + n(R)</code>: one grant per principal plus one tag assignment per resource. Add a table and the named method needs a grant for every principal who should read it; the tag method needs one assignment. Add a principal and the named method needs a grant per table; the tag method needs one grant.</p>
+        <table class="clean">
+          <tr><th>Change</th><th>Named grants</th><th>Tag grants</th></tr>
+          <tr><td>A new table arrives</td><td>One grant per principal who should read it, each with its column list</td><td>Tag the table (and any column that differs); no grant changes</td></tr>
+          <tr><td>A new principal arrives</td><td>One grant per table in its scope</td><td>One grant, written as a tag expression</td></tr>
+          <tr><td>A column's sensitivity changes</td><td>Edit the column list in every grant that touches the table</td><td>Change one tag value on that column</td></tr>
+        </table>
+        <p>The managing-tags page puts the new-table case in plain words: when a table is added, the administrator only needs to assign the tag to it. AWS recommends LF-TBAC when there is a large number of Data Catalog objects.</p>
+      </div>
+    </details>
+
+    <details class="card">
+      <summary><span class="mode live">Live</span>Is it worth it at five personas? Both sides<span class="mini">2 min</span><span class="caret">▶</span></summary>
+      <div class="body">
+        <p>Practitioners disagree, and AWS's own wording leaves room for both views.</p>
+        <table class="clean">
+          <tr><th></th><th>Tags win</th><th>Named grants are reasonable</th></tr>
+          <tr><td>The argument</td><td>Even AWS's small worked example uses fewer operations, and every new table is one assignment, not a round of grants</td><td>AWS itself frames the advantage as becoming clear "when there are tens of databases and hundreds of tables"; below that, the totals are close</td></tr>
+          <tr><td>What it costs</td><td>An ontology someone has to own, and a tag assignment on every resource that a reviewer must trust</td><td>A grant per persona per table, each with a column list to keep in step</td></tr>
+          <tr><td>On Ironbark's 40-table catalog (constructed, widget)</td><td>4 grants and 71 tag assignments</td><td>94 grants, each with a column list kept by hand</td></tr>
+        </table>
+        <p>A catalog of three tables and two readers can live with named grants, and a reviewer reads them faster than an ontology. What changes the answer is growth: the build-along shows how each kind of growth lands on each model.</p>
+      </div>
+    </details>
+
+    <details class="card">
+      <summary><span class="mode self">Self-study</span>Who creates tags, who assigns them<span class="mini">3 min</span><span class="caret">▶</span></summary>
+      <div class="body">
+        <p>Only a data lake administrator or a principal with LF-Tag creator permissions can create LF-Tags. After that, two families of permission apply. On the tag itself: Create LF-Tag, Alter and Drop. On a tag's key-value pairs: Assign, Describe, and Grant with LF-Tag expressions. In the permissions reference the assign permission is called ASSOCIATE, and granting it implicitly grants DESCRIBE.</p>
+        <p>ASSOCIATE alone is not enough to tag a table. The person assigning also needs rights on the resource: be its owner (creator), or hold Super on it with the grant option, or the listed set of permissions with the grant option. In practice that splits the job neatly: a governance owner defines the keys and values, and data owners tag what they own.</p>
+        <p>One confusion to clear early: IAM tags are not LF-Tags. The documentation says the two are not interchangeable. A tag on an IAM role or an S3 bucket does nothing in a Lake Formation grant, and an LF-Tag does nothing in an IAM policy. The vendor-neutral idea behind both, attribute-based access, is covered in <a href="https://phoebefu6.github.io/learn-data-access-control-with-phoebe/courses/a2-roles-and-attributes.html">Learn Data Access Control, roles and attributes</a>.</p>
+      </div>
+    </details>
+
+    <div class="callout example">
+      <span class="ex-pill">Real world</span>
+      <p><strong>AWS's own worked example: 17 permissions, 13 operations.</strong> The LF-TBAC page walks three principals across three databases and seven tables. The AWS documentation says that using five assignment operations and eight grant operations, the administrator specified 17 permissions. Seventeen named grants became thirteen operations, and the gap widens with every table that arrives afterwards, because each new table costs one assignment and zero grants.</p>
+    </div>
+  </section>
+
+  <section class="section" id="part-2">
+    <div class="section-kicker">
+      <span class="klabel">Part 2 · covers LF-Tag inheritance</span>
+      <h2>Inheritance and the override</h2>
+      <span class="tag concept">5 min live</span>
+    </div>
+    <p class="lede">Tagging forty tables column by column would be as tedious as naming them. Inheritance is what makes tags cheap: the AWS documentation says tables inherit LF-Tags from databases and columns inherit LF-Tags from tables, and inherited values can be overridden. So you tag broadly and correct narrowly. Ironbark tags the database once as <code>internal</code>, and then marks only the exceptions: two columns that are personal data, and two that are safe for anyone.</p>
+
+    <figure class="zoomable">
+      <svg viewBox="0 0 880 372" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Ironbark's tags flowing down. Database ironbark_gold carries tier=gold and sensitivity=internal. Tables add a domain: orders gets domain=orders, customers gets domain=customers, payments gets domain=finance. Under customers, customer_id inherits sensitivity=internal; customer_city and customer_zip_prefix override it to pii; customer_state and customer_region override it to public.">
+        <defs>
+          <filter id="w2bSk" x="-3%" y="-3%" width="106%" height="106%"><feTurbulence type="fractalNoise" baseFrequency="0.02" numOctaves="2" seed="58" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="2.4" xChannelSelector="R" yChannelSelector="G"/></filter>
+          <pattern id="w2bHc" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(-38)"><line x1="0" y1="0" x2="0" y2="7" stroke="#4F796E" stroke-width="1.4" opacity=".5"/></pattern>
+          <marker id="w2bAr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M1 1 L9 5 L1 9" fill="none" stroke="#1A2925" stroke-width="1.6" stroke-linecap="round"/></marker>
+        </defs>
+        <style>
+          .w2bH { font: 800 12px Inter, sans-serif; fill: #1A2925; }
+          .w2bC { font: 700 11px ui-monospace, Menlo, monospace; fill: #1A2925; }
+          .w2bS { font: 400 11px Inter, sans-serif; fill: #4D605A; }
+          .w2bA { font: 700 11px Inter, sans-serif; fill: #4F796E; }
+          .w2bB { font: 800 11px Inter, sans-serif; fill: #6B3C00; }
+          .w2bN { font: 400 12px Inter, sans-serif; fill: #4D605A; }
+        </style>
+
+        <text class="w2bA" x="30" y="30">IRONBARK'S TAGS, DATABASE TO TABLE TO COLUMN (CONSTRUCTED)</text>
+
+        <g filter="url(#w2bSk)" fill="none" stroke="#1A2925" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="290" y="44" width="300" height="56" rx="12" transform="rotate(-0.4 440 72)" fill="url(#w2bHc)"/>
+          <rect x="302" y="52" width="276" height="40" rx="8" fill="#FFFFFF"/>
+          <rect x="30" y="140" width="260" height="62" rx="10" transform="rotate(0.5 160 171)" fill="#EDF5F2"/>
+          <rect x="310" y="140" width="260" height="62" rx="10" transform="rotate(-0.4 440 171)" fill="#EDF5F2"/>
+          <rect x="590" y="140" width="260" height="62" rx="10" transform="rotate(0.4 720 171)" fill="#EDF5F2"/>
+          <path d="M370 102 L178 136" marker-end="url(#w2bAr)"/>
+          <path d="M440 102 L440 136" marker-end="url(#w2bAr)"/>
+          <path d="M510 102 L702 136" marker-end="url(#w2bAr)"/>
+          <rect x="30" y="246" width="156" height="68" rx="9" transform="rotate(-1 108 280)" fill="#FFFFFF"/>
+          <rect x="196" y="246" width="156" height="68" rx="9" transform="rotate(1.2 274 280)" fill="#F0B260"/>
+          <rect x="362" y="246" width="156" height="68" rx="9" transform="rotate(-1.1 440 280)" fill="#F0B260"/>
+          <rect x="528" y="246" width="156" height="68" rx="9" transform="rotate(0.9 606 280)" fill="#F0B260"/>
+          <rect x="694" y="246" width="156" height="68" rx="9" transform="rotate(-0.8 772 280)" fill="#F0B260"/>
+          <path d="M400 204 L120 242" marker-end="url(#w2bAr)"/>
+          <path d="M420 204 L280 242" marker-end="url(#w2bAr)"/>
+          <path d="M440 204 L440 242" marker-end="url(#w2bAr)"/>
+          <path d="M460 204 L600 242" marker-end="url(#w2bAr)"/>
+          <path d="M480 204 L760 242" marker-end="url(#w2bAr)"/>
+        </g>
+
+        <text class="w2bC" x="316" y="68">ironbark_gold (database)</text>
+        <text class="w2bS" x="316" y="84">tier=gold · sensitivity=internal</text>
+
+        <text class="w2bC" x="44" y="164">orders</text>
+        <text class="w2bH" x="44" y="182">+ domain=orders</text>
+        <text class="w2bS" x="44" y="196">10 columns inherit all three</text>
+        <text class="w2bC" x="324" y="164">customers</text>
+        <text class="w2bH" x="324" y="182">+ domain=customers</text>
+        <text class="w2bS" x="324" y="196">5 columns, 4 overridden below</text>
+        <text class="w2bC" x="604" y="164">payments</text>
+        <text class="w2bH" x="604" y="182">+ domain=finance</text>
+        <text class="w2bS" x="604" y="196">4 columns inherit all three</text>
+
+        <text class="w2bC" x="42" y="268">customer_id</text>
+        <text class="w2bS" x="42" y="286">internal</text>
+        <text class="w2bS" x="42" y="302">from database</text>
+        <text class="w2bC" x="208" y="268">customer_city</text>
+        <text class="w2bB" x="208" y="286">pii</text>
+        <text class="w2bB" x="208" y="302">from column</text>
+        <text class="w2bC" x="374" y="268">customer_zip_prefix</text>
+        <text class="w2bB" x="374" y="286">pii</text>
+        <text class="w2bB" x="374" y="302">from column</text>
+        <text class="w2bC" x="540" y="268">customer_state</text>
+        <text class="w2bB" x="540" y="286">public</text>
+        <text class="w2bB" x="540" y="302">from column</text>
+        <text class="w2bC" x="706" y="268">customer_region</text>
+        <text class="w2bB" x="706" y="286">public</text>
+        <text class="w2bB" x="706" y="302">from column</text>
+
+        <text class="w2bN" x="30" y="340">Apricot = an override: the same key, sensitivity, with a new value. Remove it and the column is internal again.</text>
+        <text class="w2bN" x="30" y="360">Two database tags, one domain per table and four column overrides describe all 19 columns.</text>
+      </svg>
+      <figcaption>🔍 Click to zoom - tag the database once, correct only the exceptions; four column overrides carry the whole sensitivity story</figcaption>
+    </figure>
+
+    <details class="card">
+      <summary><span class="mode live">Live</span>How an override works<span class="mini">3 min</span><span class="caret">▶</span></summary>
+      <div class="body">
+        <p>An override is not a second tag. The documentation says adding an LF-Tag with the same key as an existing one but a different value updates the existing value. So <code>customer_city</code> does not carry both <code>internal</code> and <code>pii</code>: it carries <code>pii</code>, set at the column, which replaces the <code>internal</code> it would have inherited.</p>
+        <table class="clean">
+          <tr><th>Level</th><th>What Ironbark assigns</th><th>What it does</th></tr>
+          <tr><td><strong>Database</strong></td><td><code>tier=gold</code>, <code>sensitivity=internal</code></td><td>Every table, and every column of every table, starts with both</td></tr>
+          <tr><td><strong>Table</strong></td><td><code>domain=orders</code>, <code>customers</code> or <code>finance</code></td><td>Adds a new key; the table's columns inherit it</td></tr>
+          <tr><td><strong>Column</strong></td><td><code>sensitivity=pii</code> on city and zip, <code>sensitivity=public</code> on state and region</td><td>Replaces the inherited sensitivity for those four columns only</td></tr>
+        </table>
+        <p>Removing an override restores the inherited value. The documentation states this for a table that overrides its database and for a column that overrides its table. Delete the <code>pii</code> tag from <code>customer_city</code> and the column is <code>internal</code> again, which, for Ironbark, means every persona with an internal grant on customers reads it.</p>
+      </div>
+    </details>
+
+    <details class="card">
+      <summary><span class="mode self">Self-study</span>No wildcards, and why that is fine<span class="mini">2 min</span><span class="caret">▶</span></summary>
+      <div class="body">
+        <p>Wildcards are not used with LF-Tags. To give every column of a table a tag, you assign the tag to the table; to give every table a tag, you assign it to the database. Inheritance does the job a wildcard would. An explicit column tag is how one column gets a different value from its table: the console lists the inherited keys on each column and lets you choose a value to override the inherited one, and AWS's command-line example tags a single <code>total</code> column with a different level from its table.</p>
+        <p>The design habit that follows: set the database value to what most columns are (for Ironbark's Gold layer, <code>internal</code>), and keep the list of column overrides short enough that a reviewer can read all of it.</p>
+      </div>
+    </details>
+
+    <div class="callout example">
+      <span class="ex-pill">Real world</span>
+      <p><strong>The myth: "removing the column tag makes the column untagged, so nobody can see it."</strong> The documentation corrects it: removing a column's override restores the value inherited from the table. A cleanup that strips "stray" column tags does not lock columns down. It hands each one back its table's value, and a PII column whose table says <code>internal</code> becomes readable by every internal grant on the spot.</p>
+    </div>
+  </section>
+
+  <section class="section" id="part-3">
+    <div class="section-kicker">
+      <span class="klabel">Part 3 · covers expressions, limits and side effects</span>
+      <h2>Expressions, limits and the union</h2>
+      <span class="tag concept">5 min live</span>
+    </div>
+    <p class="lede">A tag grant is an expression, and the rules are short. Several values inside one key mean OR. Several keys in one grant mean AND. To get OR across different keys, you make two separate grants. Then come the limits, one documentation conflict to know about, and two side effects that catch people: a partial match that quietly downgrades write permissions, and the union with any named grant still in place.</p>
+
+    <figure class="zoomable">
+      <svg viewBox="0 0 880 384" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="The operations grant evaluated on two columns. customer_state, tagged customers and public: domain check yes, sensitivity check yes, so AND gives granted. customer_city, tagged customers and pii: domain check yes, sensitivity check no, so AND gives not granted. Below, the union: the tag grant on customers without city and zip, plus a leftover named SELECT on customers, equals every column including city and zip.">
+        <defs>
+          <filter id="w2cSk" x="-3%" y="-3%" width="106%" height="106%"><feTurbulence type="fractalNoise" baseFrequency="0.02" numOctaves="2" seed="64" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="2.4" xChannelSelector="R" yChannelSelector="G"/></filter>
+          <pattern id="w2cHc" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(-38)"><line x1="0" y1="0" x2="0" y2="7" stroke="#4F796E" stroke-width="1.4" opacity=".5"/></pattern>
+        </defs>
+        <style>
+          .w2cH { font: 800 12px Inter, sans-serif; fill: #1A2925; }
+          .w2cC { font: 700 11px ui-monospace, Menlo, monospace; fill: #1A2925; }
+          .w2cL { font: 600 12px Inter, sans-serif; fill: #1A2925; }
+          .w2cS { font: 400 11px Inter, sans-serif; fill: #4D605A; }
+          .w2cA { font: 700 11px Inter, sans-serif; fill: #4F796E; }
+          .w2cB { font: 800 11px Inter, sans-serif; fill: #6B3C00; }
+          .w2cV { font: 800 18px Inter, sans-serif; fill: #2B4A42; }
+          .w2cN { font: 400 12px Inter, sans-serif; fill: #4D605A; }
+        </style>
+
+        <text class="w2cA" x="30" y="30">THE GRANT: domain in (orders, customers) AND sensitivity in (public, internal)</text>
+
+        <g filter="url(#w2cSk)" fill="none" stroke="#1A2925" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="30" y="46" width="400" height="186" rx="12" transform="rotate(-0.4 230 139)" fill="#FFFFFF"/>
+          <rect x="450" y="46" width="400" height="186" rx="12" transform="rotate(0.4 650 139)" fill="#FFFFFF"/>
+          <rect x="46" y="110" width="368" height="30" rx="7" fill="#EDF5F2"/>
+          <rect x="46" y="146" width="368" height="30" rx="7" fill="#EDF5F2"/>
+          <rect x="46" y="186" width="200" height="32" rx="8" transform="rotate(0.8 146 202)" fill="url(#w2cHc)"/>
+          <rect x="466" y="110" width="368" height="30" rx="7" fill="#EDF5F2"/>
+          <rect x="466" y="146" width="368" height="30" rx="7" fill="#F0B260"/>
+          <rect x="466" y="186" width="200" height="32" rx="8" transform="rotate(-0.8 566 202)" stroke-dasharray="6 5"/>
+          <rect x="30" y="268" width="250" height="62" rx="10" transform="rotate(-0.6 155 299)" fill="#EDF5F2"/>
+          <rect x="315" y="268" width="250" height="62" rx="10" transform="rotate(0.5 440 299)" fill="#FFFFFF"/>
+          <rect x="600" y="268" width="250" height="62" rx="10" transform="rotate(-0.4 725 299)" fill="url(#w2cHc)"/>
+        </g>
+
+        <text class="w2cC" x="46" y="72">customer_state</text>
+        <text class="w2cS" x="46" y="92">tags: domain=customers · sensitivity=public</text>
+        <text class="w2cL" x="58" y="130">domain=customers in (orders, customers)? yes</text>
+        <text class="w2cL" x="58" y="166">sensitivity=public in (public, internal)? yes</text>
+        <rect x="56" y="191" width="174" height="22" rx="5" fill="#FFFFFF"/>
+        <text class="w2cH" x="64" y="207">AND: both yes, granted</text>
+
+        <text class="w2cC" x="466" y="72">customer_city</text>
+        <text class="w2cS" x="466" y="92">tags: domain=customers · sensitivity=pii</text>
+        <text class="w2cL" x="478" y="130">domain=customers in (orders, customers)? yes</text>
+        <text class="w2cB" x="478" y="166">sensitivity=pii in (public, internal)? no</text>
+        <text class="w2cS" x="478" y="207">AND: one no, not granted</text>
+
+        <text class="w2cA" x="30" y="256">AND A LEFTOVER NAMED GRANT ON THE SAME TABLE: THE UNION</text>
+        <text class="w2cH" x="44" y="292">Tag grant on customers</text>
+        <text class="w2cS" x="44" y="312">3 columns, no city, no zip</text>
+        <text class="w2cV" x="290" y="306">+</text>
+        <text class="w2cH" x="329" y="292">Named grant, never revoked</text>
+        <text class="w2cS" x="329" y="312">SELECT on customers, all columns</text>
+        <text class="w2cV" x="576" y="306">=</text>
+        <rect x="612" y="280" width="226" height="40" rx="8" fill="#FFFFFF"/>
+        <text class="w2cH" x="622" y="297">Every column</text>
+        <text class="w2cS" x="622" y="313">city and zip are back</text>
+
+        <text class="w2cN" x="30" y="356">One key failing is enough to say no. One grant saying yes is enough to say yes.</text>
+        <text class="w2cN" x="30" y="374">Verify the tags, then revoke the named grants; until then the tag work changes nothing.</text>
+      </svg>
+      <figcaption>🔍 Click to zoom - AND across keys narrows a grant; a union with any other grant widens it again</figcaption>
+    </figure>
+
+    <details class="card">
+      <summary><span class="mode live">Live</span>AND, OR, and the second grant<span class="mini">2 min</span><span class="caret">▶</span></summary>
+      <div class="body">
+        <table class="clean">
+          <tr><th>You write</th><th>It means</th><th>Ironbark example (constructed)</th></tr>
+          <tr><td>Several values for one key</td><td>OR within the key</td><td><code>sensitivity in (public, internal)</code>: either value matches</td></tr>
+          <tr><td>Several keys in one grant</td><td>AND across keys</td><td><code>domain in (orders, customers)</code> AND <code>sensitivity in (public, internal)</code>: both must match</td></tr>
+          <tr><td>OR across different keys</td><td>Two separate grants</td><td>"Anything in finance, or anything public" is two grants, one per key; putting both keys in one grant would require both</td></tr>
+        </table>
+        <p>The considerations page gives its own example: to let a principal reach resources with <code>module=sales</code> or <code>division=commercial</code>, do not include both in the same grant. Keep one more rule in mind when you design keys: only one value for a given key can be assigned to a given resource. A column cannot be both <code>pii</code> and <code>internal</code>, which is exactly what makes the sensitivity key reviewable.</p>
+      </div>
+    </details>
+
+    <details class="card">
+      <summary><span class="mode live">Live</span>The limits, and the number AWS states twice<span class="mini">2 min</span><span class="caret">▶</span></summary>
+      <div class="body">
+        <table class="clean">
+          <tr><th>Limit</th><th>What the documentation says</th></tr>
+          <tr><td>Timing</td><td>LF-Tags cannot be assigned when a resource is created; only existing resources can be tagged</td></tr>
+          <tr><td>Case and length</td><td>Keys and values are stored in lower case; neither can exceed 50 characters</td></tr>
+          <tr><td>Tags on one resource</td><td>At most 50</td></tr>
+          <tr><td>Values per key</td><td>1,000 (both the considerations page and Service Quotas agree)</td></tr>
+          <tr><td>LF-Tags per account</td><td>Two AWS pages disagree: the considerations page says 10,000; the Service Quotas page lists 1,000 as the default, adjustable</td></tr>
+          <tr><td>Expressions</td><td>Up to 1,000 saved LF-Tag expressions in an account and up to 50 per principal; an inline expression cannot exceed 900 bytes, so larger ones are saved</td></tr>
+        </table>
+        <p>On the tag count, do not pick a side from memory. The Service Quotas figure is the one you can see and raise for your own account, so plan against 1,000. One of the two pages is out of date, and the documentation does not say which. A three-key ontology like Ironbark's sits far below either number; the limit matters for estates that tag per project or per team.</p>
+      </div>
+    </details>
+
+    <details class="card">
+      <summary><span class="mode self">Self-study</span>Two side effects: the partial match and the union<span class="mini">3 min</span><span class="caret">▶</span></summary>
+      <div class="body">
+        <p><strong>The partial match.</strong> If a tag grant of ALTER, DROP, INSERT or DELETE matches only some columns of a table, the documentation says none of those permissions is granted; only DESCRIBE is. If the granted permission is Super, only SELECT and DESCRIBE are. Ironbark's customers table is the textbook case: a write grant on <code>sensitivity in (public, internal)</code> matches three of its five columns, so a pipeline role relying on it would find it can describe the table and nothing more. Grant write permissions on keys that every column of the table shares, such as <code>domain</code>, or with named grants.</p>
+        <p><strong>The union.</strong> When a principal holds both tag grants and named grants on a resource, its permissions are the union of the two. The same union rule from session 1 applies, and AWS's rollout task list ends by verifying the tags and then revoking the named-resource grants. A related detail: re-granting with the grant option is allowed through LF-TBAC only with the same LF-Tag expression.</p>
+        <p><strong>Underneath it all, IAM.</strong> The managing-tags page says Lake Formation permissions are secondary to IAM permissions. A matching tag cannot get a request past an IAM policy that does not allow it. IAM policy syntax and deny evaluation are covered in <a href="https://phoebefu6.github.io/learn-aws-with-phoebe/courses/b2-iam-policies-as-code.html">Learn AWS, deep dive 2</a>.</p>
+      </div>
+    </details>
+
+    <div class="callout example">
+      <span class="ex-pill">Real world</span>
+      <p><strong>"We moved to tags and nothing changed."</strong> The considerations page says the permissions on a resource are the union of what both methods grant. A team that adds tag grants alongside its old named grants has made nobody's access narrower: every wide named grant still answers yes. The order AWS lays out is the one that works: tag, grant on tags, check what each principal now sees, and only then revoke the named grants.</p>
+    </div>
+  </section>
+
+  <section class="section" id="demo-1">
+    <div class="section-kicker">
+      <span class="klabel">Build-along</span>
+      <h2>Design a three-key ontology and tag the Gold tables</h2>
+      <span class="tag demo">★ 22 min · everyone builds</span>
+    </div>
+    <p class="lede">Ironbark Freight (Constructed Ironbark Freight example) has three Gold tables governed today and a catalog that will reach 40 tables. You will choose three tag keys, assign them at the right levels, override four columns, write four tag grants, and then measure two things on a widget: what each persona now reads, and how many grants and assignments the catalog needs compared with naming everything by hand. The column table runs on the real Olist rows standing in for Ironbark's data; the tags, grants and the 37 extra catalog tables are constructed.</p>
+
+    <figure class="zoomable">
+      <svg viewBox="0 0 880 330" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Ironbark's three-key ontology. tier has one value, gold, assigned at the database. sensitivity has public, internal and pii; internal is assigned at the database and pii and public are column overrides. domain has orders, customers and finance, assigned at each table.">
+        <defs>
+          <filter id="w2dSk" x="-3%" y="-3%" width="106%" height="106%"><feTurbulence type="fractalNoise" baseFrequency="0.02" numOctaves="2" seed="71" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="2.4" xChannelSelector="R" yChannelSelector="G"/></filter>
+        </defs>
+        <style>
+          .w2dH { font: 800 12px Inter, sans-serif; fill: #1A2925; }
+          .w2dC { font: 700 11px ui-monospace, Menlo, monospace; fill: #1A2925; }
+          .w2dL { font: 600 12px Inter, sans-serif; fill: #1A2925; }
+          .w2dS { font: 400 11px Inter, sans-serif; fill: #4D605A; }
+          .w2dA { font: 700 11px Inter, sans-serif; fill: #4F796E; }
+          .w2dB { font: 800 11px Inter, sans-serif; fill: #6B3C00; }
+          .w2dN { font: 400 12px Inter, sans-serif; fill: #4D605A; }
+        </style>
+
+        <text class="w2dA" x="30" y="30">IRONBARK'S TAG ONTOLOGY (CONSTRUCTED): THREE KEYS, SEVEN VALUES</text>
+        <text class="w2dH" x="44" y="62">Key</text>
+        <text class="w2dH" x="194" y="62">Values</text>
+        <text class="w2dH" x="584" y="62">Assigned at</text>
+
+        <g filter="url(#w2dSk)" fill="none" stroke="#1A2925" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="30" y="76" width="820" height="62" rx="10" transform="rotate(-0.3 440 107)" fill="#FFFFFF"/>
+          <rect x="30" y="148" width="820" height="62" rx="10" transform="rotate(0.3 440 179)" fill="#EDF5F2"/>
+          <rect x="30" y="220" width="820" height="62" rx="10" transform="rotate(-0.2 440 251)" fill="#FFFFFF"/>
+          <rect x="194" y="92" width="80" height="30" rx="15" transform="rotate(-2 234 107)" fill="#EDF5F2"/>
+          <rect x="194" y="164" width="80" height="30" rx="15" transform="rotate(1.5 234 179)" fill="#FFFFFF"/>
+          <rect x="286" y="164" width="92" height="30" rx="15" transform="rotate(-1.5 332 179)" fill="#FFFFFF"/>
+          <rect x="390" y="164" width="60" height="30" rx="15" transform="rotate(2 420 179)" fill="#F0B260"/>
+          <rect x="194" y="236" width="80" height="30" rx="15" transform="rotate(1.8 234 251)" fill="#EDF5F2"/>
+          <rect x="286" y="236" width="104" height="30" rx="15" transform="rotate(-1.4 338 251)" fill="#EDF5F2"/>
+          <rect x="402" y="236" width="84" height="30" rx="15" transform="rotate(1.2 444 251)" fill="#EDF5F2"/>
+          <path d="M570 84 L570 274" stroke-dasharray="4 6"/>
+          <path d="M180 84 L180 274" stroke-dasharray="4 6"/>
+        </g>
+
+        <text class="w2dC" x="44" y="104">tier</text>
+        <text class="w2dS" x="44" y="122">which layer</text>
+        <text class="w2dC" x="211" y="111">gold</text>
+        <text class="w2dL" x="584" y="104">Database ironbark_gold</text>
+        <text class="w2dS" x="584" y="122">all 40 tables inherit it; no grant reads it yet</text>
+
+        <text class="w2dC" x="44" y="176">sensitivity</text>
+        <text class="w2dS" x="44" y="194">who may read it</text>
+        <text class="w2dC" x="207" y="183">public</text>
+        <text class="w2dC" x="300" y="183">internal</text>
+        <text class="w2dC" x="406" y="183">pii</text>
+        <text class="w2dL" x="584" y="176">Database: internal</text>
+        <text class="w2dB" x="584" y="194">columns: pii and public overrides</text>
+
+        <text class="w2dC" x="44" y="248">domain</text>
+        <text class="w2dS" x="44" y="266">whose data it is</text>
+        <text class="w2dC" x="207" y="255">orders</text>
+        <text class="w2dC" x="298" y="255">customers</text>
+        <text class="w2dC" x="414" y="255">finance</text>
+        <text class="w2dL" x="584" y="248">Each table</text>
+        <text class="w2dS" x="584" y="266">one value per table, no column overrides</text>
+
+        <text class="w2dN" x="30" y="308">Grants read domain and sensitivity. The pii value is the one every review should start from.</text>
+      </svg>
+      <figcaption>🔍 Click to zoom - one key per question a reviewer asks: which layer, how sensitive, whose data</figcaption>
+    </figure>
+
+    <div class="steps">
+      <div class="step">
+        <p><strong>Choose the keys and values.</strong> One key per question a reviewer will ask. <code>domain</code> answers whose data it is, <code>sensitivity</code> answers how careful to be, <code>tier</code> answers which layer. Keep values few and mutually exclusive, because a resource holds only one value per key. Remember the storage rules: lower case, 50 characters at most.</p>
+        <div class="prompt-box good"><span class="label">★ Step 1 · create the keys, illustrative (not run against AWS)</span>aws lakeformation create-lf-tag --tag-key domain --tag-values orders customers finance
+aws lakeformation create-lf-tag --tag-key sensitivity --tag-values public internal pii
+aws lakeformation create-lf-tag --tag-key tier --tag-values gold</div>
+      </div>
+      <div class="step">
+        <p><strong>Assign at the database and the tables.</strong> Tag the database with what most columns are, then give each table its domain. Every column inherits both. The tables must already exist: tags go on existing resources only.</p>
+        <div class="prompt-box good"><span class="label">★ Step 2 · broad assignments, illustrative (not run against AWS)</span>aws lakeformation add-lf-tags-to-resource \
+  --resource '{"Database":{"Name":"ironbark_gold"}}' \
+  --lf-tags TagKey=tier,TagValues=gold TagKey=sensitivity,TagValues=internal
+
+aws lakeformation add-lf-tags-to-resource \
+  --resource '{"Table":{"DatabaseName":"ironbark_gold","Name":"customers"}}' \
+  --lf-tags TagKey=domain,TagValues=customers</div>
+      </div>
+      <div class="step">
+        <p><strong>Override the four exceptions.</strong> City and zip prefix become <code>pii</code>; state and region become <code>public</code>. Same key, new value: each replaces the inherited <code>internal</code> on that column only.</p>
+        <div class="prompt-box good"><span class="label">★ Step 3 · column overrides, illustrative (not run against AWS)</span>aws lakeformation add-lf-tags-to-resource \
+  --resource '{"TableWithColumns":{"DatabaseName":"ironbark_gold","Name":"customers","ColumnNames":["customer_city","customer_zip_prefix"]}}' \
+  --lf-tags TagKey=sensitivity,TagValues=pii
+
+aws lakeformation add-lf-tags-to-resource \
+  --resource '{"TableWithColumns":{"DatabaseName":"ironbark_gold","Name":"customers","ColumnNames":["customer_state","customer_region"]}}' \
+  --lf-tags TagKey=sensitivity,TagValues=public</div>
+      </div>
+      <div class="step">
+        <p><strong>Write the four tag grants.</strong> One per reading persona; the admin keeps DESCRIBE only. Each grant is SELECT on an expression with two keys, so both must match. The support app is granted <code>pii</code> because it answers delivery questions by city; session 3 narrows that.</p>
+        <div class="prompt-box good"><span class="label">★ Step 4 · the grants, illustrative (not run against AWS)</span>Finance analyst       domain in (orders, finance)    AND sensitivity in (public, internal)
+Operations analyst    domain in (orders, customers)  AND sensitivity in (public, internal)
+Customer-support app  domain in (orders, customers)  AND sensitivity in (public, internal, pii)
+External auditor      domain in (finance)            AND sensitivity in (public, internal)
+
+aws lakeformation grant-permissions \
+  --principal DataLakePrincipalIdentifier=arn:aws:iam::111122223333:role/ironbark-ops-analyst \
+  --permissions SELECT \
+  --resource '{"LFTagPolicy":{"ResourceType":"TABLE","Expression":[{"TagKey":"domain","TagValues":["orders","customers"]},{"TagKey":"sensitivity","TagValues":["public","internal"]}]}}'</div>
+      </div>
+      <div class="step">
+        <p><strong>Read the column table on the widget.</strong> Each row shows a column's effective domain and sensitivity, where the sensitivity came from (database, table or column), and which personas the four grants reach. Find <code>customer_city</code> and <code>customer_zip_prefix</code>: both read "pii (from column)" and are granted to the Customer-support app only. The operations analyst now reads 0 personal data values, down from 6,000 under table grants, and nobody named a column to get there.</p>
+        <div class="lfa-bench" data-mode="tags"></div>
+        <div class="prompt-box good"><span class="label">★ Step 5 · the customers rows (computed on the widget)</span>COLUMN                          DOMAIN     SENSITIVITY                GRANTED TO
+customers.customer_id           customers  internal (from database)   Operations analyst, Customer-support app
+customers.customer_city         customers  pii (from column)          Customer-support app
+customers.customer_zip_prefix   customers  pii (from column)          Customer-support app
+customers.customer_state        customers  public (from column)       Operations analyst, Customer-support app
+customers.customer_region       customers  public (from column)       Operations analyst, Customer-support app</div>
+      </div>
+      <div class="step">
+        <p><strong>Count the grants, then grow the catalog.</strong> Below the column table, the widget counts both models for the 40-table catalog (3 real tables and 37 constructed ones) and 5 personas. Then press "Add a Gold table (domain customers, 1 PII column)": the tag model adds two assignments and no grant; by hand, two more grants, one each for the operations analyst and the support app. Press "Start again", then "Add an analyst persona (like Operations)": the tag model adds one grant; by hand, one grant per table in its domains, 27 of them.</p>
+        <div class="prompt-box good"><span class="label">★ Step 6 · grant counts, constructed catalog (computed on the widget)</span>                                   TAG-BASED                    BY HAND, PER TABLE
+40 tables, 5 personas              4 grants, 71 assignments     94 grants, 94 column lists
++ one customers table (1 PII col)  4 grants, 73 assignments     96 grants
++ one analyst persona (like ops)   5 grants, 71 assignments     121 grants</div>
+      </div>
+      <div class="step">
+        <p><strong>Break it: mis-tag one column.</strong> Press "Break · tag customer_zip_prefix as public". The zip row turns to "public (from column (break))" and is now granted to the Operations analyst and the Customer-support app. That is the risk tags carry: nobody edited a grant, and one wrong value moved a PII column to everyone whose grant includes <code>public</code>. Session 6 measures the damage on the bench: the operations analyst reads 3,000 zip values. Press the button again to undo it. With the break undone, the Customer-support app still reads 6,000 personal data values, every city and zip in every region; session 3 fixes that with data cell filters.</p>
+      </div>
+    </div>
+
+    <div class="callout tip">
+      <p><strong>Tags move the review from grants to labels.</strong> Four grants are easy to read; seventy-one assignments are where the risk now lives, and the four column overrides are where most of it sits. A sensible habit is a short, owned list of every column tagged <code>pii</code> or <code>public</code>, reviewed whenever a table lands. The tables themselves come from the Gold layer built in <a href="https://phoebefu6.github.io/learn-medallion-lake-aws-with-phoebe/courses/05-gold-tables-people-query.html">Medallion Lake on AWS, session 5</a>; the catalog that holds them is <a href="https://phoebefu6.github.io/learn-aws-with-phoebe/courses/b3-the-glue-catalog.html">Learn AWS, deep dive 3</a>.</p>
+    </div>
+  </section>
+
+  <section class="section" id="exercise">
+    <div class="section-kicker">
+      <span class="klabel">Homework</span>
+      <h2>Before session 3</h2>
+      <span class="tag exercise">30 min</span>
+    </div>
+    <ol>
+      <li><strong>Draft a three-key ontology for a dataset you know.</strong> One key per reviewer question, no more than four values per key, and a sentence on who owns each key.</li>
+      <li><strong>Find your overrides.</strong> Pick the database value most columns would carry, then list every column that would need a different value. If the list is longer than a reviewer would read, your default is wrong.</li>
+      <li><strong>Run the growth test.</strong> For your own catalog, write what one new table and one new reader would cost under named grants and under tag grants. Decide which model you would choose today, and at what size you would switch.</li>
+      <li><strong>Write the mis-tag drill.</strong> Name the one column in your data whose wrong tag would do the most harm, who would see it, and how you would notice.</li>
+    </ol>
+  </section>
+
+  <section class="section" id="quiz">
+    <div class="section-kicker">
+      <span class="klabel">Check yourself</span>
+      <h2>Three questions</h2>
+    </div>
+    <p>Clear all three and session 2 gets stamped in your passport.</p>
+
+    <div class="quiz-q" data-answer="3">
+      <p class="qtext">1 · Using Ironbark's tags, a principal holds SELECT on <code>sensitivity in (public, internal)</code> AND <code>domain in (orders)</code>. Which columns does it reach?</p>
+      <button class="qopt" type="button">A · Every column tagged public or internal, in any table</button>
+      <button class="qopt" type="button">B · The orders columns, plus customer_state and customer_region, because they are public</button>
+      <button class="qopt" type="button">C · Nothing: a column cannot be both public and internal</button>
+      <button class="qopt" type="button">D · The 10 orders columns only: they carry domain=orders and inherit internal; the public customers columns fail the domain key</button>
+      <p class="qwhy">Values inside one key are OR; keys in one grant are AND. A column must match both keys, so domain=orders rules out customers and payments whatever their sensitivity.</p>
+    </div>
+
+    <div class="quiz-q" data-answer="0">
+      <p class="qtext">2 · The customers table inherits <code>sensitivity=internal</code>, and <code>customer_city</code> carries <code>sensitivity=pii</code> set on the column. Which value applies to the column, and what happens if someone removes the column tag?</p>
+      <button class="qopt" type="button">A · pii applies; removing it restores internal, inherited from above</button>
+      <button class="qopt" type="button">B · Both apply, so a grant on either value reaches the column</button>
+      <button class="qopt" type="button">C · internal applies, because the table outranks the column</button>
+      <button class="qopt" type="button">D · pii applies; removing it leaves the column untagged, so no grant reaches it</button>
+      <p class="qwhy">Same key with a new value replaces the inherited value, and only one value per key can sit on a resource. Removing an override restores the inherited value, which can widen access, not narrow it.</p>
+    </div>
+
+    <div class="quiz-q" data-answer="2">
+      <p class="qtext">3 · When are named grants a reasonable choice over LF-Tags?</p>
+      <button class="qopt" type="button">A · Never: AWS has deprecated named grants</button>
+      <button class="qopt" type="button">B · Whenever the catalog holds personal data</button>
+      <button class="qopt" type="button">C · In a small catalog with few personas, where the totals are close and a reviewer reads the grants faster than an ontology</button>
+      <button class="qopt" type="button">D · Only when the tables use IAM tags instead</button>
+      <p class="qwhy">AWS frames the tag advantage as clear at tens of databases and hundreds of tables. At small scale both models work; the case for tags grows with every new table and reader. IAM tags are not LF-Tags.</p>
+    </div>
+
+    <p class="quiz-score"></p>
+  </section>
+
+  <section class="section" id="official">
+    <div class="section-kicker">
+      <span class="klabel">Sources covered</span>
+      <h2>What this session teaches, and where it came from</h2>
+    </div>
+    <div class="covered">
+      <div class="covered-row"><span class="status pill solid">✓</span><span class="name">Lake Formation Developer Guide: tag-based access control</span><span class="note">Grants on tag values, key-value pairs with many values, the 17-permission worked example, n(P) x n(R) versus n(P) + n(R), IAM tags are not LF-Tags; read at source 2026-11-30</span></div>
+      <div class="covered-row"><span class="status pill solid">✓</span><span class="name">Lake Formation Developer Guide: managing LF-Tags, considerations and quotas</span><span class="note">Who creates and assigns, AND and OR, one value per key, existing resources only, lower case and 50 characters, 50 tags per resource, expression limits, partial-match downgrade, union, secondary to IAM; read at source 2026-11-30</span></div>
+      <div class="covered-row"><span class="status pill light">◐</span><span class="name">LF-Tags per account: 10,000 or 1,000</span><span class="note">The considerations page and the Service Quotas page disagree; taught as a conflict, with the adjustable Service Quotas figure as the one to plan against</span></div>
+      <div class="covered-row"><span class="status pill solid">✓</span><span class="name">Lake Formation Developer Guide: assigning LF-Tags and inheritance</span><span class="note">Database to table to column, override by the same key with a new value, removing restores, no wildcards; read at source 2026-11-30</span></div>
+      <div class="covered-row"><span class="status pill light">◐</span><span class="name">Tags or named grants at small scale</span><span class="note">Taught as a disagreement: AWS frames the advantage at tens of databases and hundreds of tables; the widget prints both totals</span></div>
+      <div class="covered-row"><span class="status pill solid">✓</span><span class="name">Ironbark Freight and the tags widget</span><span class="note">Constructed example; the column table runs on real Olist rows (CC BY-NC-SA 4.0); tags, grants and the 37 counted catalog tables are constructed, and no command on this page was run against AWS</span></div>
+    </div>
+    <p class="mono" style="margin-top:14px">Every fact on this page, and its verification tier, is recorded in the course's source map.</p>
+  </section>
+
+  <section class="cheat" id="cheatsheet">
+    <h3>Session 2 cheat sheet <span>· pin this</span></h3>
+    <div class="grid-2">
+      <div class="cheat-item"><b>LF-Tag</b><span>A key-value label on a database, table or column. One key, many values; one value per key per resource. Not an IAM tag.</span></div>
+      <div class="cheat-item"><b>Expression</b><span>Values in one key: OR. Keys in one grant: AND. OR across keys: two grants.</span></div>
+      <div class="cheat-item"><b>Inheritance</b><span>Database to table to column. Same key, new value overrides; removing the override restores the inherited value.</span></div>
+      <div class="cheat-item"><b>Union</b><span>Tag grants plus named grants add up. Verify tags, then revoke the named grants.</span></div>
+      <div class="cheat-item"><b>The arithmetic</b><span>Named: n(P) x n(R). Tags: n(P) + n(R). Ironbark at 40 tables: 4 grants + 71 assignments versus 94 grants.</span></div>
+      <div class="cheat-item"><b>The mis-tag</b><span>One wrong value on one column moves it to every grant that matches the new value. Review the pii and public list.</span></div>
+    </div>
+  </section>
+
+  <div class="callout next">
+    <span class="nx-pill">Next session</span>
+    <p>Tags took personal data away from the operations analyst. The Customer-support app still reads 6,000 values: every city and zip, in every region, because its grant includes pii. Session 3 cuts by column, row and cell with data cell filters, so the app sees South-region customers with a city and no zip.</p>
+  </div>
+
+  <footer class="pagefoot">
+    <span>Session 2 of 6 · learn-lake-formation-athena-with-phoebe · by Phoebe Fu &nbsp;·&nbsp; 📚 <a href="https://phoebefu6.github.io/learn-with-phoebe/">Learn with Phoebe ↗</a></span>
+    <span><a href="01-who-sees-what-the-aws-way.html">← Prev: Who sees what, the AWS way</a> &nbsp;·&nbsp; <a href="03-pii-by-column-row-and-cell.html">Next: PII by column, row and cell →</a></span>
+  </footer>
+
+</main>
+
+<script src="../assets/lfa-sample.js?v=1"></script>
+<script src="../assets/lfa-live.js?v=1"></script>
+<script src="../assets/app.js?v=2"></script>
+</body>
+</html>

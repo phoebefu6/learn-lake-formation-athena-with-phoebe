@@ -1,0 +1,583 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<!-- social:start -->
+<meta name="description" content="Session 1 of 6. Lake Formation adds a second gate on top of IAM: what each gate checks, what the data lake administrator can and cannot do, what registering an S3 location changes, and why the default settings keep Lake Formation switched off.">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Learn with Phoebe">
+<meta property="og:title" content="Who sees what, the AWS way - learn lake formation athena with phoebe">
+<meta property="og:description" content="Session 1 of 6. IAM alone versus Lake Formation on top, the admin who holds the keys but not the data, and five personas mapped to what each may see.">
+<meta property="og:url" content="https://phoebefu6.github.io/learn-lake-formation-athena-with-phoebe/courses/01-who-sees-what-the-aws-way.html">
+<meta property="og:image" content="https://phoebefu6.github.io/learn-lake-formation-athena-with-phoebe/assets/og-cover.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Who sees what, the AWS way - learn lake formation athena with phoebe">
+<meta name="twitter:description" content="Session 1 of 6. For this person, running this query: what comes back, and which gate decided?">
+<meta name="twitter:image" content="https://phoebefu6.github.io/learn-lake-formation-athena-with-phoebe/assets/og-cover.png">
+<!-- social:end -->
+<title>Session 1 · Who sees what, the AWS way - learn lake formation athena with phoebe</title>
+<link rel="stylesheet" href="../assets/style.css?v=4">
+</head>
+<body>
+
+<div class="toolbar">
+  <div class="wrap">
+    <span class="crumb"><a href="../index.html">learn-lake-formation-athena-with-phoebe</a> / Session 1 of 6</span>
+    <button class="btn" id="toggle-all" type="button">Expand all</button>
+    <button class="btn primary" id="zoom-toggle" type="button">Projector zoom: off</button>
+  </div>
+</div>
+
+<header class="masthead">
+  <div class="wrap">
+    <div class="eyebrow">Learn Lake Formation &amp; Governed Athena with Phoebe · Session 1 of 6</div>
+    <h1>Who sees what, the <span class="accent">AWS way</span></h1>
+    <p class="sub">A data lake on Amazon S3 starts with one kind of permission: an IAM policy that says which roles may read which bucket. That works until the finance team, an operations analyst, a support app and an outside auditor all need different slices of the same tables. AWS Lake Formation adds a second gate that knows about databases, tables, columns and rows. Tonight we learn what each gate checks, who holds the keys, and why a fresh account keeps the second gate switched off.</p>
+    <div class="chip-row">
+      <span class="chip level">🟢 Foundations</span>
+      <span class="chip audience">Data leaders and analysts who know SQL and the medallion layers</span>
+      <span class="chip audience">No AWS account needed: everything runs on the page</span>
+      <span class="chip time">45 min</span>
+    </div>
+    <div class="agenda">
+      <span class="a1" style="flex:1">0-3 · Welcome</span>
+      <span class="a2" style="flex:4">3-18 · Two gates, the admin, the switch</span>
+      <span class="a3" style="flex:5">18-40 · Build-along: five personas</span>
+      <span class="a4" style="flex:1">40-45 · Q&amp;A</span>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+
+  <section class="section" id="intro">
+    <div class="section-kicker">
+      <span class="klabel">Part 0</span>
+      <h2>Where we start</h2>
+    </div>
+    <p class="lede">One question runs through all six sessions: for this person or app, running this query, what comes back, what does it cost, and what proves it? We carry one running case the whole way, the Constructed Ironbark Freight example: a regional parcel carrier whose Gold tables (orders, customers, payments) sit in an S3 lake that the <a href="https://phoebefu6.github.io/learn-medallion-lake-aws-with-phoebe/">Medallion Lake on AWS</a> sessions built. The company, its people and its roles are invented. The AWS behaviour is real, read from the AWS documentation on 2026-11-30. You do not need an AWS account: every console and command-line step is a walkthrough you read here, every output block is labelled illustrative, and the exercises run in this page.</p>
+
+    <div class="legend">
+      <span class="pill">🎫 Clear all three quiz questions to stamp your passport</span>
+      <span class="pill">Live = presented in the 45 minutes</span>
+      <span class="pill">Self-study = the full depth, after class</span>
+      <span class="pill">★ Build-along = do it yourself, in the page</span>
+    </div>
+
+    <div class="callout win">
+      <p><strong>★ What you walk out with tonight.</strong> Ironbark Freight's access sheet: five personas against three Gold tables, with what each should see written down, and the number of personal data values each actually reads under IAM alone and under Lake Formation table grants. Sessions 2 to 5 close the gaps that sheet exposes, and session 6 runs every fix on a bench of real rows.</p>
+    </div>
+  </section>
+
+  <section class="section" id="part-1">
+    <div class="section-kicker">
+      <span class="klabel">Part 1 · covers IAM alone versus Lake Formation on top</span>
+      <h2>Two gates, not one</h2>
+      <span class="tag concept">5 min live</span>
+    </div>
+    <p class="lede">With Lake Formation in place, an Athena query has to pass two checks. IAM decides whether the role may call the services at all: Athena, the Glue Data Catalog, and one Lake Formation action that hands out temporary credentials. Lake Formation then decides what the role may see in the catalog: which tables, which columns, which rows. AWS puts it plainly: a request must pass permission checks by both IAM and Lake Formation. The two gates guard different things, so neither can stand in for the other.</p>
+
+    <figure class="zoomable">
+      <svg viewBox="0 0 880 322" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Top lane, the governed path: an analyst runs SQL, IAM checks the role may call Athena, Glue and GetDataAccess, Lake Formation checks SELECT on the table and which columns and rows, then Athena reads the Gold prefix in S3 with temporary credentials Lake Formation vended. Bottom lane, the side door: the same role calls s3:GetObject directly; IAM allows it and Lake Formation never sees the request.">
+        <defs>
+          <filter id="w1aSk" x="-3%" y="-3%" width="106%" height="106%"><feTurbulence type="fractalNoise" baseFrequency="0.02" numOctaves="2" seed="13" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="2.4" xChannelSelector="R" yChannelSelector="G"/></filter>
+          <pattern id="w1aHc" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(-38)"><line x1="0" y1="0" x2="0" y2="7" stroke="#4F796E" stroke-width="1.4" opacity=".5"/></pattern>
+          <marker id="w1aAr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M1 1 L9 5 L1 9" fill="none" stroke="#1A2925" stroke-width="1.6" stroke-linecap="round"/></marker>
+        </defs>
+        <style>
+          .w1aH { font: 800 12px Inter, sans-serif; fill: #1A2925; }
+          .w1aS { font: 400 11px Inter, sans-serif; fill: #4D605A; }
+          .w1aA { font: 700 11px Inter, sans-serif; fill: #4F796E; }
+          .w1aB { font: 800 11px Inter, sans-serif; fill: #6B3C00; }
+          .w1aN { font: 400 12px Inter, sans-serif; fill: #4D605A; }
+        </style>
+
+        <text class="w1aA" x="30" y="32">THE GOVERNED PATH: AN ATHENA QUERY</text>
+
+        <g filter="url(#w1aSk)" fill="none" stroke="#1A2925" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="30" y="50" width="165" height="80" rx="12" transform="rotate(-0.5 112 90)" fill="#FFFFFF"/>
+          <rect x="225" y="50" width="185" height="80" rx="12" transform="rotate(0.4 317 90)" fill="#EDF5F2"/>
+          <rect x="440" y="50" width="190" height="80" rx="12" transform="rotate(-0.4 535 90)" fill="#F0B260"/>
+          <rect x="660" y="50" width="190" height="80" rx="12" transform="rotate(0.5 755 90)" fill="url(#w1aHc)"/>
+          <path d="M199 90 L221 90" marker-end="url(#w1aAr)"/>
+          <path d="M414 90 L436 90" marker-end="url(#w1aAr)"/>
+          <path d="M634 90 L656 90" marker-end="url(#w1aAr)"/>
+          <rect x="30" y="200" width="165" height="62" rx="12" transform="rotate(0.6 112 231)" fill="#FFFFFF"/>
+          <path d="M199 231 L755 231 L755 136" stroke-dasharray="7 6" marker-end="url(#w1aAr)"/>
+        </g>
+
+        <text class="w1aH" x="44" y="76">Analyst runs SQL</text>
+        <text class="w1aS" x="44" y="96">in workgroup</text>
+        <text class="w1aS" x="44" y="112">wg-analysts</text>
+
+        <text class="w1aH" x="239" y="76">Gate 1 · IAM</text>
+        <text class="w1aS" x="239" y="96">may call Athena, Glue</text>
+        <text class="w1aS" x="239" y="112">and GetDataAccess</text>
+
+        <text class="w1aH" x="454" y="76">Gate 2 · Lake Formation</text>
+        <text class="w1aB" x="454" y="96">SELECT on this table?</text>
+        <text class="w1aB" x="454" y="112">which columns, rows?</text>
+
+        <rect x="672" y="62" width="166" height="56" rx="8" fill="#FFFFFF"/>
+        <text class="w1aH" x="680" y="80">Amazon S3, Gold</text>
+        <text class="w1aS" x="680" y="96">temporary credentials</text>
+        <text class="w1aS" x="680" y="111">vended by Lake Formation</text>
+
+        <text class="w1aA" x="30" y="184">THE SIDE DOOR: A DIRECT READ</text>
+        <text class="w1aH" x="44" y="226">Same role calls</text>
+        <text class="w1aS" x="44" y="244">s3:GetObject directly</text>
+        <text class="w1aB" x="232" y="220">IAM still allows it, and Lake Formation never sees the request</text>
+
+        <text class="w1aN" x="30" y="300">On the governed path both gates must say yes. The side door stays open until IAM closes it: session 5.</text>
+      </svg>
+      <figcaption>🔍 Click to zoom - Lake Formation guards the catalog path; a role that can still read S3 directly walks round it</figcaption>
+    </figure>
+
+    <details class="card" open>
+      <summary><span class="mode live">Live</span>What each gate checks<span class="mini">3 min</span><span class="caret">▶</span></summary>
+      <div class="body">
+        <table class="clean">
+          <tr><th>Gate</th><th>It controls</th><th>Ironbark Freight example (constructed)</th></tr>
+          <tr><td><strong>IAM</strong></td><td>Access to the Lake Formation and Glue APIs, to Athena, and to S3 itself. A policy is written per role.</td><td>The finance analyst's role may start queries in one workgroup and may call <code>lakeformation:GetDataAccess</code></td></tr>
+          <tr><td><strong>Lake Formation</strong></td><td>Catalog resources and the data behind them: database, table, column, and with filters, rows. Grants look like a database's GRANT and REVOKE.</td><td>The finance analyst holds SELECT on <code>ironbark_gold.orders</code> and <code>ironbark_gold.payments</code>, and nothing on <code>customers</code></td></tr>
+        </table>
+        <p>AWS's own example of the double gate: a principal granted CREATE_TABLE in Lake Formation still fails to create a table if IAM does not allow <code>glue:CreateTable</code>. The same holds for reading. Lake Formation grants are also Region-scoped: a grant made in Asia Pacific (Singapore) means nothing in US East.</p>
+      </div>
+    </details>
+
+    <details class="card">
+      <summary><span class="mode live">Live</span>The permissions you can grant<span class="mini">2 min</span><span class="caret">▶</span></summary>
+      <div class="body">
+        <table class="clean">
+          <tr><th>Permission</th><th>On</th><th>What it lets a principal do</th></tr>
+          <tr><td><strong>SELECT</strong></td><td>table</td><td>See the table and query its data in S3. Can be limited to some columns</td></tr>
+          <tr><td><strong>DESCRIBE</strong></td><td>database, table</td><td>See it in the catalog. The table appears in the Athena editor, but no query against it runs</td></tr>
+          <tr><td><strong>INSERT, DELETE</strong></td><td>table</td><td>Change data. The reference also says each lets the principal read the underlying data, so neither is write-only</td></tr>
+          <tr><td><strong>ALTER, DROP</strong></td><td>database, table</td><td>Change or remove the metadata. Dropping a database drops every table in it</td></tr>
+          <tr><td><strong>CREATE_TABLE</strong></td><td>database</td><td>Create tables in it</td></tr>
+          <tr><td><strong>DATA_LOCATION_ACCESS</strong></td><td>S3 location</td><td>Create catalog tables that point at the location. Not needed to query anything</td></tr>
+          <tr><td><strong>Super (ALL)</strong></td><td>database, table</td><td>Every supported operation on it</td></tr>
+        </table>
+        <p>Any of these can be granted with the grant option, which lets the grantee pass it on. The two rows people most often get wrong are DESCRIBE, which looks like access and is not, and DATA_LOCATION_ACCESS, which sounds like read access and is only about creating tables.</p>
+      </div>
+    </details>
+
+    <details class="card">
+      <summary><span class="mode self">Self-study</span>Column grants: an include list or an exclude list<span class="mini">3 min</span><span class="caret">▶</span></summary>
+      <div class="body">
+        <p>SELECT on a table can carry an inclusion list (only these columns) or an exclusion list (every column except these). With neither, every column is open. The filtering itself is done by the query engine: Lake Formation hands Athena the list of allowed columns together with the credentials, and integrated engines follow a fail-closed rule, so a query fails rather than run without the filter. Three restrictions come with column grants: no grant option, no column filtering on partition keys, and a principal with SELECT on only some columns cannot also hold ALTER, DROP, DELETE or INSERT on that table.</p>
+        <p>The concepts behind include and exclude lists, and when to prefer each, are vendor-neutral and taught in <a href="https://phoebefu6.github.io/learn-data-access-control-with-phoebe/courses/b4-column-security-masking.html">Learn Data Access Control, column security</a>. Here we use only the AWS implementation.</p>
+      </div>
+    </details>
+
+    <div class="callout example">
+      <span class="ex-pill">Real world</span>
+      <p><strong>Grants add up, they do not narrow.</strong> The Lake Formation developer guide says permissions are evaluated as a union of all the policies for that user. A finance analyst who holds a column-limited grant on a table and, through some other route, a full grant on the same table, sees the full table. Every session that follows depends on this one sentence: the narrow grant only works when the wide one is gone.</p>
+    </div>
+  </section>
+
+  <section class="section" id="part-2">
+    <div class="section-kicker">
+      <span class="klabel">Part 2 · covers the data lake administrator</span>
+      <h2>The admin holds the keys, not the data</h2>
+      <span class="tag concept">5 min live</span>
+    </div>
+    <p class="lede">Every Lake Formation account has at least one data lake administrator, and at first the administrators are the only principals who can grant anything. That sounds like the admin can read everything. The documentation says otherwise: an administrator starts with DESCRIBE on every catalog resource and the right to grant any permission to any principal, including itself. It does not start with SELECT. To query a table, the admin has to grant itself access, and that grant is an event with a name on it.</p>
+
+    <figure class="zoomable">
+      <svg viewBox="0 0 880 300" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="The data lake admin starts with DESCRIBE on everything, the right to grant to anyone including itself, and the right to create databases, but no SELECT. Its first query on customers is denied. It grants itself SELECT; the grant names the admin as grantor and grantee; the query then runs, and CloudTrail keeps the grant.">
+        <defs>
+          <filter id="w1bSk" x="-3%" y="-3%" width="106%" height="106%"><feTurbulence type="fractalNoise" baseFrequency="0.02" numOctaves="2" seed="21" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="2.4" xChannelSelector="R" yChannelSelector="G"/></filter>
+          <marker id="w1bAr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M1 1 L9 5 L1 9" fill="none" stroke="#1A2925" stroke-width="1.6" stroke-linecap="round"/></marker>
+        </defs>
+        <style>
+          .w1bH { font: 800 12px Inter, sans-serif; fill: #1A2925; }
+          .w1bS { font: 400 11px Inter, sans-serif; fill: #4D605A; }
+          .w1bC { font: 700 11px ui-monospace, Menlo, monospace; fill: #1A2925; }
+          .w1bA { font: 700 11px Inter, sans-serif; fill: #4F796E; }
+          .w1bB { font: 800 11px Inter, sans-serif; fill: #6B3C00; }
+          .w1bN { font: 400 12px Inter, sans-serif; fill: #4D605A; }
+        </style>
+
+        <text class="w1bA" x="30" y="32">WHAT THE ADMIN STARTS WITH, AND HOW IT GETS MORE</text>
+
+        <g filter="url(#w1bSk)" fill="none" stroke="#1A2925" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="30" y="52" width="220" height="168" rx="12" transform="rotate(-0.4 140 136)" fill="#EDF5F2"/>
+          <rect x="44" y="176" width="190" height="32" rx="8" transform="rotate(0.6 139 192)" fill="#F0B260"/>
+          <rect x="310" y="52" width="250" height="66" rx="10" transform="rotate(0.5 435 85)" fill="#FFFFFF"/>
+          <rect x="310" y="152" width="250" height="66" rx="10" transform="rotate(-0.5 435 185)" fill="#FFFFFF"/>
+          <rect x="610" y="152" width="240" height="66" rx="10" transform="rotate(0.4 730 185)" fill="#EDF5F2"/>
+          <path d="M254 85 L306 85" marker-end="url(#w1bAr)"/>
+          <path d="M254 160 L306 178" marker-end="url(#w1bAr)"/>
+          <path d="M564 185 L606 185" marker-end="url(#w1bAr)"/>
+        </g>
+
+        <text class="w1bH" x="46" y="78">Data lake admin</text>
+        <text class="w1bS" x="46" y="100">implicit, from day one:</text>
+        <text class="w1bS" x="46" y="120">DESCRIBE on everything</text>
+        <text class="w1bS" x="46" y="138">grant to anyone, self too</text>
+        <text class="w1bS" x="46" y="156">create databases</text>
+        <text class="w1bB" x="56" y="196">no SELECT anywhere</text>
+
+        <text class="w1bC" x="324" y="80">SELECT * FROM customers</text>
+        <text class="w1bB" x="324" y="102">Access denied: no SELECT</text>
+
+        <text class="w1bH" x="324" y="178">GrantPermissions: SELECT</text>
+        <text class="w1bS" x="324" y="198">grantor and grantee: the admin</text>
+
+        <text class="w1bH" x="624" y="178">Now the query runs</text>
+        <text class="w1bS" x="624" y="198">and CloudTrail keeps the grant</text>
+
+        <text class="w1bN" x="30" y="268">An admin can give itself anything, and the giving is logged. It does not start out reading the data.</text>
+      </svg>
+      <figcaption>🔍 Click to zoom - the administrator's power is to grant; reading the data takes a grant like anyone else's, and that grant leaves a record</figcaption>
+    </figure>
+
+    <details class="card">
+      <summary><span class="mode live">Live</span>What an administrator can and cannot do<span class="mini">3 min</span><span class="caret">▶</span></summary>
+      <div class="body">
+        <table class="clean">
+          <tr><th>Implicit (no grant needed)</th><th>Not implicit (needs a grant, which the admin may give itself)</th></tr>
+          <tr><td>DESCRIBE on every catalog resource, except resources another account shared directly with a different principal</td><td>SELECT on any table</td></tr>
+          <tr><td>Grant or revoke any permission on any resource, to any principal, self included</td><td>Drop databases, or alter and drop tables, created by others</td></tr>
+          <tr><td>Data location permission on every location; create databases</td><td>Register an S3 location, unless IAM also allows it</td></tr>
+        </table>
+        <p>An account can have up to 30 administrators. There is also a read-only administrator, which can view resources and settings without changing them, useful for a governance or audit team.</p>
+      </div>
+    </details>
+
+    <details class="card">
+      <summary><span class="mode self">Self-study</span>Who should be the administrator<span class="mini">2 min</span><span class="caret">▶</span></summary>
+      <div class="body">
+        <p>AWS recommends not making a user with the AdministratorAccess managed policy the data lake administrator. Give the job to a dedicated role. If that role carries the AWSLakeFormationDataAdmin managed policy, it cannot create further administrators, which keeps the circle from growing quietly. Ironbark Freight's admin is the role <code>ironbark-lake-admin</code> (constructed), assumed by two named people, and it holds no SELECT by default, exactly as the documentation describes.</p>
+      </div>
+    </details>
+
+    <div class="callout example">
+      <span class="ex-pill">Real world</span>
+      <p><strong>"Admins can read everything" is a myth the docs correct.</strong> The implicit-permissions page lists DESCRIBE for administrators, not SELECT, and says administrators can grant themselves permissions they lack. For an audit that matters: an administrator reading customer data is not invisible background privilege, it is a GrantPermissions event in CloudTrail with the admin as grantor, which session 6 shows you how to find.</p>
+    </div>
+  </section>
+
+  <section class="section" id="part-3">
+    <div class="section-kicker">
+      <span class="klabel">Part 3 · covers registering a location, hybrid access mode and Lake Formation only</span>
+      <h2>The switch that keeps Lake Formation off</h2>
+      <span class="tag concept">5 min live</span>
+    </div>
+    <p class="lede">Two things have to happen before a Lake Formation grant changes anything. First, the S3 location is registered: Lake Formation is given a role it can assume to read that path, so integrated engines such as Athena get temporary credentials from Lake Formation instead of using the caller's own S3 permissions. Second, the default settings have to be changed, because out of the box a virtual group called IAMAllowedPrincipals holds Super on every resource, which means IAM alone decides. While that grant sits on a table, your careful column grant on the same table does nothing.</p>
+
+    <figure class="zoomable">
+      <svg viewBox="0 0 880 300" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Three settings side by side. Default: IAMAllowedPrincipals holds Super, so IAM decides for everyone and a Lake Formation grant has no effect. Hybrid access mode: principals opted in need IAM and Lake Formation, everyone else keeps IAM only; AWS recommends it for migrating. Lake Formation only: IAMAllowedPrincipals is revoked and every principal needs IAM and Lake Formation; one step, but ETL jobs may break.">
+        <defs>
+          <filter id="w1cSk" x="-3%" y="-3%" width="106%" height="106%"><feTurbulence type="fractalNoise" baseFrequency="0.02" numOctaves="2" seed="31" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="2.4" xChannelSelector="R" yChannelSelector="G"/></filter>
+          <pattern id="w1cHc" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(-38)"><line x1="0" y1="0" x2="0" y2="7" stroke="#4F796E" stroke-width="1.4" opacity=".5"/></pattern>
+          <marker id="w1cAr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M1 1 L9 5 L1 9" fill="none" stroke="#1A2925" stroke-width="1.6" stroke-linecap="round"/></marker>
+        </defs>
+        <style>
+          .w1cH { font: 800 12px Inter, sans-serif; fill: #1A2925; }
+          .w1cL { font: 700 11px Inter, sans-serif; fill: #1A2925; }
+          .w1cS { font: 400 11px Inter, sans-serif; fill: #4D605A; }
+          .w1cA { font: 700 11px Inter, sans-serif; fill: #4F796E; }
+          .w1cB { font: 800 11px Inter, sans-serif; fill: #6B3C00; }
+          .w1cN { font: 400 12px Inter, sans-serif; fill: #4D605A; }
+        </style>
+
+        <text class="w1cA" x="30" y="32">THREE SETTINGS FOR THE SAME TABLE</text>
+
+        <g filter="url(#w1cSk)" fill="none" stroke="#1A2925" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="30" y="48" width="260" height="196" rx="12" transform="rotate(-0.4 160 146)" fill="#FFFFFF"/>
+          <rect x="310" y="48" width="260" height="196" rx="12" transform="rotate(0.3 440 146)" fill="#FFFFFF"/>
+          <rect x="590" y="48" width="260" height="196" rx="12" transform="rotate(-0.3 720 146)" fill="#EDF5F2"/>
+          <rect x="48" y="112" width="70" height="30" rx="7" fill="#EDF5F2"/>
+          <rect x="170" y="112" width="96" height="30" rx="7" stroke-dasharray="5 5"/>
+          <path d="M122 127 L166 127" stroke-dasharray="4 5"/>
+          <rect x="328" y="102" width="60" height="30" rx="7" fill="#EDF5F2"/>
+          <rect x="420" y="102" width="60" height="30" rx="7" fill="url(#w1cHc)"/>
+          <path d="M392 117 L416 117" marker-end="url(#w1cAr)"/>
+          <rect x="328" y="158" width="60" height="30" rx="7" fill="#EDF5F2"/>
+          <rect x="608" y="112" width="70" height="30" rx="7" fill="#EDF5F2"/>
+          <rect x="730" y="112" width="70" height="30" rx="7" fill="url(#w1cHc)"/>
+          <path d="M682 127 L726 127" marker-end="url(#w1cAr)"/>
+        </g>
+
+        <text class="w1cH" x="46" y="74">Default settings</text>
+        <text class="w1cS" x="46" y="94">IAMAllowedPrincipals holds Super</text>
+        <text class="w1cL" x="64" y="132">IAM</text>
+        <text class="w1cS" x="178" y="132">LF: ignored</text>
+        <text class="w1cS" x="46" y="176">IAM decides for everyone.</text>
+        <text class="w1cB" x="46" y="196">A grant to ops changes nothing</text>
+        <text class="w1cS" x="46" y="226">what a new account starts with</text>
+
+        <text class="w1cH" x="326" y="74">Hybrid access mode</text>
+        <text class="w1cS" x="326" y="92">two pathways to one table</text>
+        <text class="w1cL" x="345" y="122">IAM</text>
+        <text class="w1cL" x="442" y="122">LF</text>
+        <text class="w1cS" x="492" y="122">opted in</text>
+        <text class="w1cL" x="345" y="178">IAM</text>
+        <text class="w1cS" x="400" y="178">everyone else</text>
+        <text class="w1cS" x="326" y="226">AWS's advice for migrating</text>
+
+        <text class="w1cH" x="606" y="74">Lake Formation only</text>
+        <text class="w1cS" x="606" y="94">IAMAllowedPrincipals revoked</text>
+        <text class="w1cL" x="624" y="132">IAM</text>
+        <text class="w1cL" x="752" y="132">LF</text>
+        <text class="w1cS" x="606" y="176">Every principal needs both.</text>
+        <text class="w1cB" x="606" y="196">One step; ETL jobs may break</text>
+        <text class="w1cS" x="606" y="226">where Ironbark ends up</text>
+
+        <text class="w1cN" x="30" y="276">Hatched = the gate that decides on columns and rows. Until IAMAllowedPrincipals goes, it decides nothing.</text>
+      </svg>
+      <figcaption>🔍 Click to zoom - the grant you write is only half of it; the settings decide whether Lake Formation is asked at all</figcaption>
+    </figure>
+
+    <details class="card">
+      <summary><span class="mode live">Live</span>What registering an S3 location changes<span class="mini">2 min</span><span class="caret">▶</span></summary>
+      <div class="body">
+        <p>Registering a path registers everything under it. You name a role that Lake Formation assumes when it supplies temporary credentials to integrated services: either the service-linked role <code>AWSServiceRoleForLakeFormationDataAccess</code>, to which Lake Formation adds each registered path, or a role you create. A role you create is required for a bucket in another account, for buckets encrypted with the aws/s3 managed key, and for Amazon EMR; it must trust <code>lakeformation.amazonaws.com</code>, and the admin registering it needs <code>iam:PassRole</code> on it.</p>
+        <p>The reader's side needs one IAM action: <code>lakeformation:GetDataAccess</code>, with Resource set to <code>"*"</code>, because no narrower resource is supported. For Athena it is the querying user who needs it, not an execution role. What registering does <em>not</em> do: it does not stop anyone whose IAM or bucket policy still allows direct S3 reads. That gap is the whole of session 5.</p>
+      </div>
+    </details>
+
+    <details class="card">
+      <summary><span class="mode live">Live</span>Hybrid access mode or Lake Formation only<span class="mini">2 min</span><span class="caret">▶</span></summary>
+      <div class="body">
+        <p>Practitioners disagree here, and AWS's own pages give both sides.</p>
+        <table class="clean">
+          <tr><th></th><th>Hybrid access mode</th><th>Lake Formation only</th></tr>
+          <tr><td>How</td><td>Opt in chosen principals and resources; the rest keep IAM-only access</td><td>Revoke IAMAllowedPrincipals and clear the "Use only IAM access control" defaults</td></tr>
+          <tr><td>For it</td><td>AWS recommends it for migration: nothing that works today breaks, and teams move one at a time</td><td>Moves every existing user of a table to Lake Formation in a single step; one pathway to reason about</td></tr>
+          <tr><td>Against it</td><td>An IAM-only pathway stays open for everyone not yet opted in; only a data lake administrator can opt principals in</td><td>AWS warns it might cause automation and downstream ETL jobs to fail</td></tr>
+        </table>
+        <p>There is no answer that suits every lake. A small lake with three jobs and five people can afford the single step on a quiet weekend. A lake with dozens of jobs nobody has inventoried cannot. What both camps agree on: while IAMAllowedPrincipals holds a permission on a resource, fine-grained grants on that resource are decorative.</p>
+      </div>
+    </details>
+
+    <details class="card">
+      <summary><span class="mode self">Self-study</span>The default-settings switches, precisely<span class="mini">2 min</span><span class="caret">▶</span></summary>
+      <div class="body">
+        <p>A new account has Super granted to IAMAllowedPrincipals on existing resources, and "Use only IAM access control for new databases" and "for new tables in new databases" switched on. AWS describes the combined effect as access controlled solely by IAM policies. In the API, those switches are the default-permission lists in the data lake settings that grant ALL to <code>IAM_ALLOWED_PRINCIPALS</code>; an empty list means Lake Formation control. The setting for new tables only pre-ticks a checkbox in the create-database form, and the documentation notes it does nothing more than that.</p>
+      </div>
+    </details>
+
+    <div class="callout example">
+      <span class="ex-pill">Real world</span>
+      <p><strong>The most common "Lake Formation does not work" ticket.</strong> The permissions reference warns that to make Lake Formation grants take effect you must first revoke the IAMAllowedPrincipals permission on the resource or opt the principals into hybrid access mode. A grant that seems to be ignored is, more often than not, sitting beside that default Super grant. Check the table's permissions list for IAMAllowedPrincipals before debugging anything else.</p>
+    </div>
+  </section>
+
+  <section class="section" id="demo-1">
+    <div class="section-kicker">
+      <span class="klabel">Build-along</span>
+      <h2>Map five personas to what each may see</h2>
+      <span class="tag demo">★ 22 min · everyone builds</span>
+    </div>
+    <p class="lede">Ironbark Freight (Constructed Ironbark Freight example) is about to point five kinds of reader at its Gold tables. You will write down what each should see, then measure what each actually reads, first with IAM alone and then with Lake Formation grants by table. The measuring runs on 3,000 real orders and their customers from the public Olist dataset, standing in for Ironbark's rows. The customers table carries the personal data: a city and a zip code prefix per customer.</p>
+
+    <figure class="zoomable">
+      <svg viewBox="0 0 880 340" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Ironbark's intent sheet as a grid of five personas by three Gold tables. Admin: DESCRIBE on all three. Finance analyst: all of orders, nothing in customers, all of payments. Operations analyst: all of orders, customers without city or zip, no payments. Support app: South-region orders, South-region customers with city but no zip, no payments. External auditor: payments only.">
+        <defs>
+          <filter id="w1dSk" x="-3%" y="-3%" width="106%" height="106%"><feTurbulence type="fractalNoise" baseFrequency="0.02" numOctaves="2" seed="41" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="2.4" xChannelSelector="R" yChannelSelector="G"/></filter>
+        </defs>
+        <style>
+          .w1dH { font: 800 12px Inter, sans-serif; fill: #1A2925; }
+          .w1dR { font: 700 12px Inter, sans-serif; fill: #1A2925; }
+          .w1dC { font: 600 11px Inter, sans-serif; fill: #1A2925; }
+          .w1dS { font: 400 11px Inter, sans-serif; fill: #4D605A; }
+          .w1dA { font: 700 11px Inter, sans-serif; fill: #4F796E; }
+          .w1dN { font: 400 12px Inter, sans-serif; fill: #4D605A; }
+        </style>
+
+        <text class="w1dA" x="30" y="30">IRONBARK'S INTENT SHEET (CONSTRUCTED): WHAT EACH SHOULD SEE</text>
+        <text class="w1dH" x="300" y="58" text-anchor="middle">orders</text>
+        <text class="w1dH" x="515" y="58" text-anchor="middle">customers (city, zip = PII)</text>
+        <text class="w1dH" x="730" y="58" text-anchor="middle">payments</text>
+
+        <g filter="url(#w1dSk)" fill="none" stroke="#1A2925" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="200" y="70" width="200" height="40" rx="8" fill="#FFFFFF"/>
+          <rect x="415" y="70" width="200" height="40" rx="8" fill="#FFFFFF"/>
+          <rect x="630" y="70" width="200" height="40" rx="8" fill="#FFFFFF"/>
+          <rect x="200" y="118" width="200" height="40" rx="8" fill="#EDF5F2"/>
+          <rect x="415" y="118" width="200" height="40" rx="8" fill="#FFFFFF" stroke-dasharray="5 5"/>
+          <rect x="630" y="118" width="200" height="40" rx="8" fill="#EDF5F2"/>
+          <rect x="200" y="166" width="200" height="40" rx="8" fill="#EDF5F2"/>
+          <rect x="415" y="166" width="200" height="40" rx="8" fill="#BCD5CD"/>
+          <rect x="630" y="166" width="200" height="40" rx="8" fill="#FFFFFF" stroke-dasharray="5 5"/>
+          <rect x="200" y="214" width="200" height="40" rx="8" fill="#BCD5CD"/>
+          <rect x="415" y="214" width="200" height="40" rx="8" fill="#F0B260"/>
+          <rect x="630" y="214" width="200" height="40" rx="8" fill="#FFFFFF" stroke-dasharray="5 5"/>
+          <rect x="200" y="262" width="200" height="40" rx="8" fill="#FFFFFF" stroke-dasharray="5 5"/>
+          <rect x="415" y="262" width="200" height="40" rx="8" fill="#FFFFFF" stroke-dasharray="5 5"/>
+          <rect x="630" y="262" width="200" height="40" rx="8" fill="#EDF5F2"/>
+        </g>
+
+        <text class="w1dR" x="190" y="95" text-anchor="end">Data lake admin</text>
+        <text class="w1dR" x="190" y="143" text-anchor="end">Finance analyst</text>
+        <text class="w1dR" x="190" y="191" text-anchor="end">Operations analyst</text>
+        <text class="w1dR" x="190" y="239" text-anchor="end">Customer-support app</text>
+        <text class="w1dR" x="190" y="287" text-anchor="end">External auditor</text>
+
+        <text class="w1dS" x="214" y="95">DESCRIBE only</text>
+        <text class="w1dS" x="429" y="95">DESCRIBE only</text>
+        <text class="w1dS" x="644" y="95">DESCRIBE only</text>
+        <text class="w1dC" x="214" y="143">all of it</text>
+        <text class="w1dS" x="429" y="143">nothing</text>
+        <text class="w1dC" x="644" y="143">all of it</text>
+        <text class="w1dC" x="214" y="191">all of it</text>
+        <text class="w1dC" x="429" y="191">no city, no zip</text>
+        <text class="w1dS" x="644" y="191">nothing</text>
+        <text class="w1dC" x="214" y="239">South region only</text>
+        <text class="w1dC" x="429" y="239">South only, city, no zip</text>
+        <text class="w1dS" x="644" y="239">nothing</text>
+        <text class="w1dS" x="214" y="287">nothing</text>
+        <text class="w1dS" x="429" y="287">nothing</text>
+        <text class="w1dC" x="644" y="287">all of it</text>
+
+        <text class="w1dN" x="30" y="326">Dashed = no access. Darker fills need columns or rows cut: sessions 2 and 3 build those cuts.</text>
+      </svg>
+      <figcaption>🔍 Click to zoom - write the intent first; a grant you cannot compare with a written intent cannot be reviewed</figcaption>
+    </figure>
+
+    <div class="steps">
+      <div class="step">
+        <p><strong>Meet the five readers.</strong> Each is an IAM role. The support app is a service role used by software, not a person, and it is the one most likely to be over-granted, because nobody sits in front of it noticing what it can see.</p>
+        <div class="prompt-box good"><span class="label">★ Step 1 · Ironbark Freight's principals (constructed, documentation account id)</span>Data lake admin        arn:aws:iam::111122223333:role/ironbark-lake-admin
+Finance analyst        arn:aws:iam::111122223333:role/ironbark-finance-analyst
+Operations analyst     arn:aws:iam::111122223333:role/ironbark-ops-analyst
+Customer-support app   arn:aws:iam::111122223333:role/ironbark-support-app
+External auditor       arn:aws:iam::111122223333:role/ironbark-external-auditor</div>
+      </div>
+      <div class="step">
+        <p><strong>Write the intent sheet.</strong> Use the figure above. One line per persona, one cell per table, in words a reviewer could check. "The support app answers delivery questions for the South region, so it needs a customer's city there, and never a zip code" is reviewable. "Support gets customers" is not.</p>
+      </div>
+      <div class="step">
+        <p><strong>Measure IAM alone.</strong> Press "IAM only, S3 read for everyone". Every role can read the Gold prefix, and IAMAllowedPrincipals still holds Super, so every persona reads every column of every table: 6,000 personal data values each (3,000 cities and 3,000 zip prefixes), 30,000 across the five. The auditor, who should see payments only, reads every customer's city.</p>
+        <div class="lfa-bench" data-mode="matrix"></div>
+      </div>
+      <div class="step">
+        <p><strong>Switch to Lake Formation grants by table.</strong> These are the commands an admin would run: revoke the default grant, then grant SELECT table by table. You are not running them; read the shape. The total drops to 12,000. The admin now shows DESCRIBE only and is denied every query. The finance analyst and the auditor read no personal data.</p>
+        <div class="prompt-box good"><span class="label">★ Step 4 · the grants, illustrative (not run against AWS)</span>aws lakeformation revoke-permissions \
+  --principal DataLakePrincipalIdentifier=IAM_ALLOWED_PRINCIPALS \
+  --permissions ALL \
+  --resource '{"Table":{"DatabaseName":"ironbark_gold","Name":"customers"}}'
+
+aws lakeformation grant-permissions \
+  --principal DataLakePrincipalIdentifier=arn:aws:iam::111122223333:role/ironbark-finance-analyst \
+  --permissions SELECT \
+  --resource '{"Table":{"DatabaseName":"ironbark_gold","Name":"orders"}}'</div>
+      </div>
+      <div class="step">
+        <p><strong>Mark the gaps against the intent sheet.</strong> Two rows still differ. The operations analyst and the support app each read 6,000 personal data values, because a table grant carries every column and every row. Write them down: those two gaps are the work of the next two sessions.</p>
+        <div class="prompt-box good"><span class="label">★ Step 5 · Ironbark Freight's access sheet after table grants (computed on the widget)</span>PERSONA               INTENT                        TABLE GRANTS GIVE      PII VALUES   GAP
+Data lake admin       DESCRIBE only                 DESCRIBE only                   0   none
+Finance analyst       orders, payments              orders, payments                0   none
+Operations analyst    customers without city, zip   all of customers            6,000   columns: session 2
+Customer-support app  South only, city, no zip      all of customers            6,000   rows and cells: session 3
+External auditor      payments                      payments                        0   none</div>
+      </div>
+    </div>
+
+    <div class="callout tip">
+      <p><strong>Table grants were still worth doing.</strong> They took personal data away from three of the five readers and made the admin's access an explicit, logged act. What they cannot express is "this table, minus two columns" for many tables at once, or "these rows only". IAM role design itself, trust policies and least privilege for a role, belong to <a href="https://phoebefu6.github.io/learn-aws-with-phoebe/courses/a3-who-can-touch-what.html">Learn AWS, session 3</a>; the catalog those grants point at is <a href="https://phoebefu6.github.io/learn-aws-with-phoebe/courses/b3-the-glue-catalog.html">deep dive 3</a>.</p>
+    </div>
+  </section>
+
+  <section class="section" id="exercise">
+    <div class="section-kicker">
+      <span class="klabel">Homework</span>
+      <h2>Before session 2</h2>
+      <span class="tag exercise">30 min</span>
+    </div>
+    <ol>
+      <li><strong>Write an intent sheet for a dataset you know.</strong> Five readers at most, one cell per table, in words a reviewer could check.</li>
+      <li><strong>Find the IAMAllowedPrincipals question in your own world.</strong> If you use Lake Formation, ask who checked whether the default grant is still on your most sensitive table. If you do not, write which role today can read the raw bucket directly.</li>
+      <li><strong>List who can grant.</strong> Name every person or role who could give themselves read access to your customer table, and how you would find out if they did.</li>
+      <li><strong>Pick a side, with a reason.</strong> Hybrid access mode or Lake Formation only, for a lake you know: two sentences on what would break and who would notice.</li>
+    </ol>
+  </section>
+
+  <section class="section" id="quiz">
+    <div class="section-kicker">
+      <span class="klabel">Check yourself</span>
+      <h2>Three questions</h2>
+    </div>
+    <p>Clear all three and session 1 gets stamped in your passport.</p>
+
+    <div class="quiz-q" data-answer="2">
+      <p class="qtext">1 · An analyst's IAM policy allows Athena and Glue, and Lake Formation grants SELECT on <code>orders</code>, a registered location. The policy does not allow <code>lakeformation:GetDataAccess</code>. What happens when the analyst queries <code>orders</code> in Athena?</p>
+      <button class="qopt" type="button">A · It runs: the Lake Formation grant is enough</button>
+      <button class="qopt" type="button">B · It runs, but returns only the column names</button>
+      <button class="qopt" type="button">C · It fails: Athena cannot get the temporary credentials Lake Formation vends, because IAM, the first gate, does not allow the call</button>
+      <button class="qopt" type="button">D · It runs with the analyst's own S3 permissions instead</button>
+      <p class="qwhy">Both gates must allow the request. For Athena, the querying user needs GetDataAccess so Lake Formation can grant the request for temporary credentials to the registered location.</p>
+    </div>
+
+    <div class="quiz-q" data-answer="1">
+      <p class="qtext">2 · A newly appointed data lake administrator runs <code>SELECT * FROM ironbark_gold.customers</code>. Nobody has granted it anything. What happens?</p>
+      <button class="qopt" type="button">A · It runs: administrators can read every table</button>
+      <button class="qopt" type="button">B · It is denied: the admin holds DESCRIBE, not SELECT, though it may grant itself SELECT, and that grant is logged</button>
+      <button class="qopt" type="button">C · It runs, but personal data columns are masked</button>
+      <button class="qopt" type="button">D · It is denied, and no administrator can ever read that table</button>
+      <p class="qwhy">An administrator's implicit permissions are DESCRIBE on every resource and the right to grant anything to anyone, including itself. Reading data takes a SELECT grant like anyone else's.</p>
+    </div>
+
+    <div class="quiz-q" data-answer="0">
+      <p class="qtext">3 · You granted the operations analyst SELECT on <code>customers</code> excluding the zip column, yet the analyst still sees zip codes. What should you check first?</p>
+      <button class="qopt" type="button">A · Whether IAMAllowedPrincipals still holds a permission on the table, which keeps IAM deciding</button>
+      <button class="qopt" type="button">B · Whether the table is stored as Parquet</button>
+      <button class="qopt" type="button">C · Whether the analyst has DATA_LOCATION_ACCESS</button>
+      <button class="qopt" type="button">D · Whether the grant was made in the right workgroup</button>
+      <p class="qwhy">With the default settings, IAMAllowedPrincipals holds Super, and your fine-grained grant changes nothing until that is revoked or the analyst is opted into hybrid access mode. DATA_LOCATION_ACCESS is only for creating tables.</p>
+    </div>
+
+    <p class="quiz-score"></p>
+  </section>
+
+  <section class="section" id="official">
+    <div class="section-kicker">
+      <span class="klabel">Sources covered</span>
+      <h2>What this session teaches, and where it came from</h2>
+    </div>
+    <div class="covered">
+      <div class="covered-row"><span class="status pill solid">✓</span><span class="name">Lake Formation Developer Guide: permissions overview and reference</span><span class="note">Both gates, GRANT and REVOKE, Region scope, every permission, column include and exclude lists and their restrictions, the union rule; read at source 2026-11-30</span></div>
+      <div class="covered-row"><span class="status pill solid">✓</span><span class="name">Lake Formation Developer Guide: data lake administrator and implicit permissions</span><span class="note">Up to 30 admins, DESCRIBE not SELECT, self-grant, read-only admin, the AdministratorAccess recommendation; read at source 2026-11-30</span></div>
+      <div class="covered-row"><span class="status pill solid">✓</span><span class="name">Lake Formation Developer Guide: registering a location, underlying data access control</span><span class="note">Registration role choices, GetDataAccess with Resource "*", registering does not block direct S3 access; read at source 2026-11-30</span></div>
+      <div class="covered-row"><span class="status pill solid">✓</span><span class="name">Lake Formation Developer Guide: default settings and hybrid access mode</span><span class="note">IAMAllowedPrincipals, "Use only IAM access control", hybrid versus a single step and the ETL warning; read at source 2026-11-30</span></div>
+      <div class="covered-row"><span class="status pill light">◐</span><span class="name">Hybrid access mode or Lake Formation only</span><span class="note">Taught as a disagreement with AWS's own arguments on both sides; no recommendation for every lake</span></div>
+      <div class="covered-row"><span class="status pill solid">✓</span><span class="name">Ironbark Freight and the access widget</span><span class="note">Constructed example on real Olist rows (CC BY-NC-SA 4.0); personas, roles and commands are invented and no command on this page was run against AWS</span></div>
+    </div>
+    <p class="mono" style="margin-top:14px">Every fact on this page, and its verification tier, is recorded in the course's source map.</p>
+  </section>
+
+  <section class="cheat" id="cheatsheet">
+    <h3>Session 1 cheat sheet <span>· pin this</span></h3>
+    <div class="grid-2">
+      <div class="cheat-item"><b>Two gates</b><span>IAM lets a role call the services. Lake Formation decides tables, columns, rows. Both must allow.</span></div>
+      <div class="cheat-item"><b>DESCRIBE</b><span>The table shows in Athena; no query runs. Looks like access, is not.</span></div>
+      <div class="cheat-item"><b>The admin</b><span>DESCRIBE everywhere and the right to grant anything, self included. No SELECT until it grants one.</span></div>
+      <div class="cheat-item"><b>Registering</b><span>Athena reads with credentials Lake Formation vends. Readers need lakeformation:GetDataAccess, Resource "*".</span></div>
+      <div class="cheat-item"><b>The default switch</b><span>IAMAllowedPrincipals holds Super, so IAM decides. Revoke it or opt in, or grants do nothing.</span></div>
+      <div class="cheat-item"><b>Union</b><span>Grants add up. A narrow grant only narrows when the wide one is gone.</span></div>
+    </div>
+  </section>
+
+  <div class="callout next">
+    <span class="nx-pill">Next session</span>
+    <p>Table grants left the operations analyst reading every city and zip code. Session 2 labels columns instead of naming them: three LF-Tag keys, values inherited from database to table to column, and grants written as tag expressions, so a new table is covered the moment it is tagged.</p>
+  </div>
+
+  <footer class="pagefoot">
+    <span>Session 1 of 6 · learn-lake-formation-athena-with-phoebe · by Phoebe Fu &nbsp;·&nbsp; 📚 <a href="https://phoebefu6.github.io/learn-with-phoebe/">Learn with Phoebe ↗</a></span>
+    <span><a href="../index.html">← Course home</a> &nbsp;·&nbsp; <a href="02-lf-tags-grant-by-label.html">Next: LF-Tags: grant by label, not by table →</a></span>
+  </footer>
+
+</main>
+
+<script src="../assets/lfa-sample.js?v=1"></script>
+<script src="../assets/lfa-live.js?v=1"></script>
+<script src="../assets/app.js?v=2"></script>
+</body>
+</html>

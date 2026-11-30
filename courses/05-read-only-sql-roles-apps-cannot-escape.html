@@ -1,0 +1,670 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<!-- social:start -->
+<meta name="description" content="Session 5 of 6. How Athena reads Lake Formation data on your behalf, the side doors Lake Formation does not guard (direct S3 reads, result files, query history), and an app role with no way round the filters.">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Learn with Phoebe">
+<meta property="og:title" content="Read-only SQL roles apps cannot escape - learn lake formation athena with phoebe">
+<meta property="og:description" content="Session 5 of 6. Credential vending, the three side doors, and an IAM role for the support app where the only way to the data is through Lake Formation.">
+<meta property="og:url" content="https://phoebefu6.github.io/learn-lake-formation-athena-with-phoebe/courses/05-read-only-sql-roles-apps-cannot-escape.html">
+<meta property="og:image" content="https://phoebefu6.github.io/learn-lake-formation-athena-with-phoebe/assets/og-cover.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Read-only SQL roles apps cannot escape - learn lake formation athena with phoebe">
+<meta name="twitter:description" content="Session 5 of 6. The filters are perfect. Can the app read the Parquet files anyway?">
+<meta name="twitter:image" content="https://phoebefu6.github.io/learn-lake-formation-athena-with-phoebe/assets/og-cover.png">
+<!-- social:end -->
+<title>Session 5 · Read-only SQL roles apps cannot escape - learn lake formation athena with phoebe</title>
+<link rel="stylesheet" href="../assets/style.css?v=4">
+</head>
+<body>
+
+<div class="toolbar">
+  <div class="wrap">
+    <span class="crumb"><a href="../index.html">learn-lake-formation-athena-with-phoebe</a> / Session 5 of 6</span>
+    <button class="btn" id="toggle-all" type="button">Expand all</button>
+    <button class="btn primary" id="zoom-toggle" type="button">Projector zoom: off</button>
+  </div>
+</div>
+
+<header class="masthead">
+  <div class="wrap">
+    <div class="eyebrow">Learn Lake Formation &amp; Governed Athena with Phoebe · Session 5 of 6</div>
+    <h1>Read-only SQL roles apps <span class="accent">cannot escape</span></h1>
+    <p class="sub">By the end of session 4 the support app had a cell filter that hides every zip code and shows cities for the South only, plus a workgroup that cancels any query past 8 GB. All of that lives on one path: Athena asking Lake Formation. Tonight we ask the uncomfortable question. Can the app get round all of it, by reading the files directly, by opening someone else's results, or by running somewhere else? Then we write the role that leaves it no way round.</p>
+    <div class="chip-row">
+      <span class="chip level">🟠 Stretch</span>
+      <span class="chip audience">Data leaders and analysts who know SQL and the medallion layers</span>
+      <span class="chip audience">No AWS account needed: everything runs on the page</span>
+      <span class="chip time">45 min</span>
+    </div>
+    <div class="agenda">
+      <span class="a1" style="flex:1">0-3 · Welcome</span>
+      <span class="a2" style="flex:4">3-18 · Vending, side doors, the role</span>
+      <span class="a3" style="flex:5">18-40 · Build-along: find the escape</span>
+      <span class="a4" style="flex:1">40-45 · Q&amp;A</span>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+
+  <section class="section" id="intro">
+    <div class="section-kicker">
+      <span class="klabel">Part 0</span>
+      <h2>Where we start</h2>
+    </div>
+    <p class="lede">Every control we have built so far, the LF-Tags of session 2, the data cell filter of session 3, the byte limit of session 4, is enforced by the query engine on the governed path. Lake Formation never stands in front of the bucket itself. So the last question about the support app is not "are the grants right?" but "is the governed path the only path?" An app role is the place to answer it, because no person sits in front of an app noticing what it can open. We stay with the Constructed Ironbark Freight example and its role <code>ironbark-support-app</code>; every policy on this page is illustrative and none was run against AWS.</p>
+
+    <div class="legend">
+      <span class="pill">🎫 Clear all three quiz questions to stamp your passport</span>
+      <span class="pill">Live = presented in the 45 minutes</span>
+      <span class="pill">Self-study = the full depth, after class</span>
+      <span class="pill">★ Build-along = do it yourself, in the page</span>
+    </div>
+
+    <div class="callout win">
+      <p><strong>★ What you walk out with tonight.</strong> A review of the support app's role as it was found, with the one statement that lets it read every city and zip code around Lake Formation, measured on real rows: 6,000 personal data values readable instead of 398. Then the fixed role, statement by statement, and the one place in CloudTrail where an escape would show up.</p>
+    </div>
+  </section>
+
+  <section class="section" id="part-1">
+    <div class="section-kicker">
+      <span class="klabel">Part 1 · covers how Athena reads Lake Formation data for the caller</span>
+      <h2>How Athena reads on your behalf</h2>
+      <span class="tag concept">5 min live</span>
+    </div>
+    <p class="lede">On the governed path the app never touches S3 with its own permissions. Athena asks Lake Formation, Lake Formation checks the grants and the filter, and if the answer is yes it hands Athena temporary credentials for the registered location, together with the list of columns the caller may see. Athena reads, drops what is not allowed, and throws the credentials away. That is why the app's role does not need, and should not have, S3 read on the lake.</p>
+
+    <figure class="zoomable">
+      <svg viewBox="0 0 880 312" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="One governed query in five steps. The support app's role, which holds no S3 read on the lake, runs SQL in wg-support-app. Athena starts the query and asks Lake Formation for access. Lake Formation checks the SELECT grant, the cell filter and that the role may call GetDataAccess. It vends temporary credentials scoped to the registered Gold location. Athena reads the Gold Parquet files and drops columns and rows that are not allowed. Only the allowed columns and rows go back to the app, and the credentials are discarded after the query.">
+        <defs>
+          <filter id="w5aSk" x="-3%" y="-3%" width="106%" height="106%"><feTurbulence type="fractalNoise" baseFrequency="0.02" numOctaves="2" seed="51" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="2.4" xChannelSelector="R" yChannelSelector="G"/></filter>
+          <pattern id="w5aHc" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(-38)"><line x1="0" y1="0" x2="0" y2="7" stroke="#4F796E" stroke-width="1.4" opacity=".5"/></pattern>
+          <marker id="w5aAr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M1 1 L9 5 L1 9" fill="none" stroke="#1A2925" stroke-width="1.6" stroke-linecap="round"/></marker>
+        </defs>
+        <style>
+          .w5aH { font: 800 12px Inter, sans-serif; fill: #1A2925; }
+          .w5aS { font: 400 11px Inter, sans-serif; fill: #4D605A; }
+          .w5aA { font: 700 11px Inter, sans-serif; fill: #4F796E; }
+          .w5aB { font: 800 11px Inter, sans-serif; fill: #6B3C00; }
+          .w5aN { font: 400 12px Inter, sans-serif; fill: #4D605A; }
+        </style>
+
+        <text class="w5aA" x="30" y="30">ONE GOVERNED QUERY, STEP BY STEP (CONSTRUCTED ROLE, REAL MECHANISM)</text>
+
+        <g filter="url(#w5aSk)" fill="none" stroke="#1A2925" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="30" y="50" width="144" height="96" rx="12" transform="rotate(-0.6 102 98)" fill="#FFFFFF"/>
+          <rect x="198" y="50" width="144" height="96" rx="12" transform="rotate(0.5 270 98)" fill="#EDF5F2"/>
+          <rect x="366" y="50" width="144" height="96" rx="12" transform="rotate(-0.4 438 98)" fill="#F0B260"/>
+          <rect x="534" y="50" width="144" height="96" rx="12" transform="rotate(0.6 606 98)" fill="#FFFFFF"/>
+          <rect x="702" y="50" width="144" height="96" rx="12" transform="rotate(-0.5 774 98)" fill="url(#w5aHc)"/>
+          <path d="M178 98 L194 98" marker-end="url(#w5aAr)"/>
+          <path d="M346 98 L362 98" marker-end="url(#w5aAr)"/>
+          <path d="M514 98 L530 98" marker-end="url(#w5aAr)"/>
+          <path d="M682 98 L698 98" marker-end="url(#w5aAr)"/>
+          <rect x="30" y="200" width="330" height="60" rx="12" transform="rotate(0.4 195 230)" fill="#EDF5F2"/>
+          <path d="M774 150 L774 230 L366 230" marker-end="url(#w5aAr)"/>
+        </g>
+
+        <rect x="714" y="60" width="120" height="78" rx="8" fill="#FFFFFF"/>
+
+        <text class="w5aH" x="42" y="74">1 · App role</text>
+        <text class="w5aS" x="42" y="94">runs SQL in</text>
+        <text class="w5aS" x="42" y="112">wg-support-app</text>
+        <text class="w5aB" x="42" y="132">holds no S3 read</text>
+
+        <text class="w5aH" x="210" y="74">2 · Athena</text>
+        <text class="w5aS" x="210" y="94">starts the query</text>
+        <text class="w5aS" x="210" y="112">and asks Lake</text>
+        <text class="w5aS" x="210" y="130">Formation</text>
+
+        <text class="w5aH" x="378" y="74">3 · LF checks</text>
+        <text class="w5aB" x="378" y="94">SELECT grant?</text>
+        <text class="w5aB" x="378" y="112">cell filter?</text>
+        <text class="w5aB" x="378" y="130">GetDataAccess?</text>
+
+        <text class="w5aH" x="546" y="74">4 · Vends creds</text>
+        <text class="w5aS" x="546" y="94">temporary, scoped</text>
+        <text class="w5aS" x="546" y="112">to the registered</text>
+        <text class="w5aS" x="546" y="130">Gold location</text>
+
+        <text class="w5aH" x="722" y="78">5 · Reads S3</text>
+        <text class="w5aS" x="722" y="96">Gold Parquet,</text>
+        <text class="w5aS" x="722" y="112">drops what is</text>
+        <text class="w5aS" x="722" y="128">not allowed</text>
+
+        <text class="w5aH" x="44" y="224">6 · Rows back to the app</text>
+        <text class="w5aS" x="44" y="244">only the allowed columns and rows</text>
+        <text class="w5aS" x="400" y="252">credentials discarded after the query</text>
+
+        <text class="w5aN" x="30" y="296">The app's role never holds S3 read on the lake: the role that registered the location supplies it.</text>
+      </svg>
+      <figcaption>🔍 Click to zoom - on the governed path Lake Formation lends Athena the read for one query; the app itself never holds it</figcaption>
+    </figure>
+
+    <details class="card" open>
+      <summary><span class="mode live">Live</span>What the app's role needs, and what it does not<span class="mini">2 min</span><span class="caret">▶</span></summary>
+      <div class="body">
+        <table class="clean">
+          <tr><th>Permission</th><th>Needed?</th><th>Why, from the AWS documentation</th></tr>
+          <tr><td><code>lakeformation:GetDataAccess</code></td><td>Yes</td><td>Anyone using Athena to query data registered with Lake Formation must have an IAM policy allowing it. For Athena it is the querying user who needs it, not an execution role. Resource must be <code>"*"</code>; no narrower resource is supported</td></tr>
+          <tr><td>Athena actions on its workgroup</td><td>Yes</td><td>To start, check, fetch and stop queries. Session 4 scoped them to one workgroup ARN</td></tr>
+          <tr><td><code>s3:GetObject</code> on the lake</td><td>No</td><td>Registering a location grants the required S3 permissions, as specified by the role used to register it. Athena's own page says users governed by Lake Formation need no IAM policies to read data</td></tr>
+        </table>
+        <p>The third row is the one people do not believe. It feels as if a reader must be able to read the bucket. On the governed path it is not the app reading the bucket at all; it is Athena, with credentials Lake Formation vends from the registration role.</p>
+      </div>
+    </details>
+
+    <details class="card">
+      <summary><span class="mode live">Live</span>One query, start to finish<span class="mini">2 min</span><span class="caret">▶</span></summary>
+      <div class="body">
+        <p>The AWS documentation describes the flow per query. Lake Formation checks whether the principal has access; if it does, it vends temporary credentials to Athena and the query runs. The credentials come with the list of allowed columns, and Athena discards the credentials when the query finishes. Nothing is cached on the app's side, so a revoked grant takes effect on the next query, not the next deployment.</p>
+        <p>For the support app, the cell filter from session 3 rides along on every one of those checks. That is why the app sees 3,000 customer rows with no zip column and a city only where the customer is in the South: the filter is applied inside the engine, on every read, not stored as a separate copy of the table.</p>
+      </div>
+    </details>
+
+    <details class="card">
+      <summary><span class="mode self">Self-study</span>Fail closed, and what it covers<span class="mini">2 min</span><span class="caret">▶</span></summary>
+      <div class="body">
+        <p>Column and row filtering is done by the integrated engine, not by Lake Formation itself. The guarantee that makes that safe is the fail-closed rule: integrated services must fail the query if they cannot enforce the required Lake Formation permissions. A query never quietly runs without the filter.</p>
+        <p>Read the guarantee carefully, though. It covers integrated engines on the governed path. It says nothing about a call that never goes to an integrated engine, such as a direct S3 read, and that is the whole of Part 2. The same boundary shows up outside Athena too: in Amazon Quick, Lake Formation reaches only direct Athena queries, as <a href="https://phoebefu6.github.io/learn-amazon-quick-with-phoebe/courses/02-cost-data-path-controls.html">Learn Amazon Quick, session 2</a> shows.</p>
+      </div>
+    </details>
+
+    <div class="callout example">
+      <span class="ex-pill">Real world</span>
+      <p><strong>The myth: "the app needs S3 read to query through Athena".</strong> The Lake Formation guide says registering a location grants the required S3 permissions through the role used to register it, and the Athena guide says users governed by Lake Formation do not need IAM policies to read data. A role that keeps an S3 read statement "just in case" is not more reliable. It has a second way to the same files, and that second way does not consult a single grant.</p>
+    </div>
+  </section>
+
+  <section class="section" id="part-2">
+    <div class="section-kicker">
+      <span class="klabel">Part 2 · covers direct S3 access, result files, query history and the other exits</span>
+      <h2>The side doors Lake Formation does not guard</h2>
+      <span class="tag concept">5 min live</span>
+    </div>
+    <p class="lede">Lake Formation guards one path well. It does not guard the bucket, the results, or the history. The AWS documentation is unusually direct about this: the permissions model does not prevent access to S3 locations through the S3 API or console if IAM or S3 policies allow it. Each side door below is closed by IAM, not by a grant, which is why the role design in Part 3 matters as much as the filters did.</p>
+
+    <figure class="zoomable">
+      <svg viewBox="0 0 880 394" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="The support app's role with four arrows. One solid arrow to Athena through Lake Formation, where grants, tags and the cell filter all apply. Three dashed side doors: a direct s3:GetObject on the Gold prefix that IAM allows and Lake Formation never sees; other users' result files in the results bucket, which cannot be registered with Lake Formation; and the query history of a shared workgroup, which shows complete query strings to every member.">
+        <defs>
+          <filter id="w5bSk" x="-3%" y="-3%" width="106%" height="106%"><feTurbulence type="fractalNoise" baseFrequency="0.02" numOctaves="2" seed="52" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="2.4" xChannelSelector="R" yChannelSelector="G"/></filter>
+          <marker id="w5bAr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M1 1 L9 5 L1 9" fill="none" stroke="#1A2925" stroke-width="1.6" stroke-linecap="round"/></marker>
+        </defs>
+        <style>
+          .w5bH { font: 800 12px Inter, sans-serif; fill: #1A2925; }
+          .w5bL { font: 600 12px Inter, sans-serif; fill: #1A2925; }
+          .w5bS { font: 400 11px Inter, sans-serif; fill: #4D605A; }
+          .w5bA { font: 700 11px Inter, sans-serif; fill: #4F796E; }
+          .w5bB { font: 800 11px Inter, sans-serif; fill: #6B3C00; }
+          .w5bN { font: 400 12px Inter, sans-serif; fill: #4D605A; }
+        </style>
+
+        <text class="w5bA" x="30" y="24">ONE ROLE, FOUR WAYS TO THE DATA (CONSTRUCTED ROLE)</text>
+
+        <g filter="url(#w5bSk)" fill="none" stroke="#1A2925" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="30" y="150" width="190" height="84" rx="12" transform="rotate(-0.8 125 192)" fill="#FFFFFF"/>
+          <rect x="500" y="40" width="350" height="62" rx="10" transform="rotate(0.4 675 71)" fill="#EDF5F2"/>
+          <rect x="500" y="122" width="350" height="62" rx="10" transform="rotate(-0.4 675 153)" fill="#F0B260"/>
+          <rect x="500" y="204" width="350" height="62" rx="10" transform="rotate(0.3 675 235)" fill="#FDF1E2"/>
+          <rect x="500" y="286" width="350" height="62" rx="10" transform="rotate(-0.3 675 317)" fill="#FDF1E2"/>
+          <path d="M224 186 L494 73" stroke="#4F796E" stroke-width="2.6" marker-end="url(#w5bAr)"/>
+          <path d="M224 190 L494 153" stroke-dasharray="7 6" marker-end="url(#w5bAr)"/>
+          <path d="M224 196 L494 233" stroke-dasharray="7 6" marker-end="url(#w5bAr)"/>
+          <path d="M224 202 L494 315" stroke-dasharray="7 6" marker-end="url(#w5bAr)"/>
+        </g>
+
+        <text class="w5bH" x="46" y="180">ironbark-support-app</text>
+        <text class="w5bS" x="46" y="200">the app's IAM role</text>
+        <text class="w5bS" x="46" y="218">(constructed)</text>
+
+        <text class="w5bH" x="516" y="66">1 · Athena, through Lake Formation</text>
+        <text class="w5bS" x="516" y="86">grants, tags and the cell filter all apply</text>
+
+        <text class="w5bB" x="516" y="148">2 · Direct s3:GetObject on the Gold prefix</text>
+        <text class="w5bL" x="516" y="168">IAM allows it; LF is never asked</text>
+
+        <text class="w5bB" x="516" y="230">3 · Other users' result files</text>
+        <text class="w5bS" x="516" y="250">results locations cannot be registered with LF</text>
+
+        <text class="w5bB" x="516" y="312">4 · Query history of a shared workgroup</text>
+        <text class="w5bS" x="516" y="332">complete query strings, visible to every member</text>
+
+        <text class="w5bN" x="30" y="378">Solid = the governed path. Dashed = a side door Lake Formation does not guard; only IAM can close it.</text>
+      </svg>
+      <figcaption>🔍 Click to zoom - three of the four ways to the data never pass a Lake Formation check, so the filter only holds if IAM shuts them</figcaption>
+    </figure>
+
+    <details class="card">
+      <summary><span class="mode live">Live</span>Door 2: the direct read registration leaves open<span class="mini">2 min</span><span class="caret">▶</span></summary>
+      <div class="body">
+        <p>Registering a location changes how integrated engines read it. It does not change what S3 itself allows. If any IAM policy on the role, any group the principal sits in, or the bucket policy allows <code>s3:GetObject</code> on the Gold prefix, the role can download the Parquet files with the S3 API or console. No grant, tag or cell filter is consulted, because Lake Formation never receives the request.</p>
+        <p>For a Gold table stored as Parquet, "download the files" means every row and every column. The cell filter that hides zip codes from the support app lives in Athena's plan, not in the file.</p>
+      </div>
+    </details>
+
+    <details class="card">
+      <summary><span class="mode live">Live</span>Doors 3 and 4: results and history<span class="mini">2 min</span><span class="caret">▶</span></summary>
+      <div class="body">
+        <table class="clean">
+          <tr><th>Outside Lake Formation</th><th>What the AWS documentation says</th><th>Closed by</th></tr>
+          <tr><td>Query result files</td><td>Results locations cannot be registered with Lake Formation; unless you limit access, Athena users can read result files and metadata for data they hold no Lake Formation permission on</td><td>IAM on the results bucket, one prefix per workgroup</td></tr>
+          <tr><td>Query history</td><td>Exposes saved queries and complete query strings to anyone in the workgroup; AWS advises aligning workgroup membership with Lake Formation permissions</td><td>Workgroup membership: the app alone in <code>wg-support-app</code></td></tr>
+          <tr><td>Writes</td><td>Lake Formation permissions do not apply when writing objects</td><td>IAM: no S3 write outside the results prefix</td></tr>
+          <tr><td>Unregistered data</td><td>Lake Formation permissions do not apply to data or metadata not registered with it</td><td>IAM, or register the location</td></tr>
+          <tr><td>CTAS</td><td>Lake Formation permissions to S3 do not include writing, so CREATE TABLE AS SELECT needs IAM S3 write as well</td><td>Not granting that write: a read-only role cannot copy a table out</td></tr>
+        </table>
+        <p>A result file is the output of a query that already passed the filter, so the support app's own results hold only what it may see. The leak runs the other way: a role that can list the whole results bucket can open the finance analyst's results, which passed a different filter.</p>
+      </div>
+    </details>
+
+    <details class="card">
+      <summary><span class="mode self">Self-study</span>Two quieter exits: another workgroup, and Spark<span class="mini">1 min</span><span class="caret">▶</span></summary>
+      <div class="body">
+        <p><strong>Another workgroup.</strong> Session 4's trap still stands: AWS's example policy allowing one workgroup does not limit users to it or deny the others. If anything else allows <code>primary</code>, the app can run there, with no byte limit, and write results wherever primary writes them. Lake Formation grants still apply there, so this is a cost and results exit more than a data exit.</p>
+        <p><strong>Athena for Apache Spark.</strong> The Lake Formation guide says Athena Spark does not support querying Data Catalog tables with Lake Formation permissions. Keep a governed app on Athena SQL and give its role no Spark actions; the governed tables are a SQL-only door.</p>
+      </div>
+    </details>
+
+    <div class="callout example">
+      <span class="ex-pill">Real world</span>
+      <p><strong>"We locked it down with Lake Formation" is half a sentence.</strong> The Athena limitations page warns that unless you limit access, Athena users can read query result files and metadata without Lake Formation permissions for the data. A team that spent weeks on cell filters and left one shared results bucket readable by every analyst role has published every filtered answer to everyone who can list a prefix. The fix is not another grant. It is an IAM boundary on a path Lake Formation cannot see.</p>
+    </div>
+  </section>
+
+  <section class="section" id="part-3">
+    <div class="section-kicker">
+      <span class="klabel">Part 3 · covers the app's IAM policy and the workgroup override</span>
+      <h2>A role with no way round</h2>
+      <span class="tag concept">5 min live</span>
+    </div>
+    <p class="lede">The design goal is one sentence: the only way from <code>ironbark-support-app</code> to Gold data is Athena, in <code>wg-support-app</code>, asking Lake Formation. Everything in the policy follows from it. Allow exactly what the governed path needs, give the app a results prefix of its own, and put an explicit Deny on the direct read so that no future Allow, from anywhere, can reopen it. How IAM evaluates an explicit Deny against Allows is taught in <a href="https://phoebefu6.github.io/learn-aws-with-phoebe/courses/b2-iam-policies-as-code.html">Learn AWS, deep dive 2</a>; here we only use the result.</p>
+
+    <figure class="zoomable">
+      <svg viewBox="0 0 880 332" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="The fixed policy as a mechanism. On the left, the support app's policy: allow Athena in wg-support-app, GetDataAccess on star, Glue reads on ironbark_gold, the four cell-filter actions, S3 on the results prefix only, and deny s3:GetObject on Gold. Top lane, the governed read, lit: Athena, then Lake Formation vending credentials, then Gold in S3 read and filtered. Middle lane: results written and read in the wg-support-app prefix only. Bottom lane: a direct read of the lake stops at the explicit deny, which wins over any Allow; the Gold files are not reached and S3 returns AccessDenied.">
+        <defs>
+          <filter id="w5cSk" x="-3%" y="-3%" width="106%" height="106%"><feTurbulence type="fractalNoise" baseFrequency="0.02" numOctaves="2" seed="53" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="2.4" xChannelSelector="R" yChannelSelector="G"/></filter>
+          <pattern id="w5cHc" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(-38)"><line x1="0" y1="0" x2="0" y2="7" stroke="#4F796E" stroke-width="1.4" opacity=".5"/></pattern>
+          <marker id="w5cAr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M1 1 L9 5 L1 9" fill="none" stroke="#1A2925" stroke-width="1.6" stroke-linecap="round"/></marker>
+        </defs>
+        <style>
+          .w5cH { font: 800 12px Inter, sans-serif; fill: #1A2925; }
+          .w5cS { font: 400 11px Inter, sans-serif; fill: #4D605A; }
+          .w5cA { font: 700 11px Inter, sans-serif; fill: #4F796E; }
+          .w5cB { font: 800 11px Inter, sans-serif; fill: #6B3C00; }
+          .w5cN { font: 400 12px Inter, sans-serif; fill: #4D605A; }
+        </style>
+
+        <text class="w5cA" x="30" y="32">THE FIXED ROLE AS A MECHANISM (ILLUSTRATIVE POLICY)</text>
+        <text class="w5cA" x="310" y="60">GOVERNED READ</text>
+        <text class="w5cA" x="310" y="180">RESULTS: OWN PREFIX ONLY</text>
+        <text class="w5cA" x="276" y="244">DIRECT READ</text>
+
+        <g filter="url(#w5cSk)" fill="none" stroke="#1A2925" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="30" y="50" width="230" height="214" rx="12" transform="rotate(-0.4 145 157)" fill="#FFFFFF"/>
+          <rect x="310" y="70" width="140" height="56" rx="10" transform="rotate(0.6 380 98)" fill="#EDF5F2"/>
+          <rect x="480" y="70" width="160" height="56" rx="10" transform="rotate(-0.5 560 98)" fill="#EDF5F2"/>
+          <rect x="680" y="70" width="170" height="56" rx="10" transform="rotate(0.4 765 98)" fill="url(#w5cHc)"/>
+          <path d="M264 98 L306 98" stroke="#4F796E" stroke-width="2.6" marker-end="url(#w5cAr)"/>
+          <path d="M454 98 L476 98" stroke="#4F796E" stroke-width="2.6" marker-end="url(#w5cAr)"/>
+          <path d="M644 98 L676 98" stroke="#4F796E" stroke-width="2.6" marker-end="url(#w5cAr)"/>
+          <rect x="680" y="162" width="170" height="56" rx="10" transform="rotate(-0.4 765 190)" fill="#FFFFFF"/>
+          <path d="M264 190 L676 190" marker-end="url(#w5cAr)"/>
+          <path d="M264 256 L426 256" stroke-dasharray="7 6" marker-end="url(#w5cAr)"/>
+          <rect x="430" y="224" width="160" height="64" rx="8" transform="rotate(1.5 510 256)" fill="#F0B260"/>
+          <rect x="680" y="228" width="170" height="56" rx="10" transform="rotate(0.5 765 256)" fill="#FFFFFF" stroke-dasharray="5 5"/>
+        </g>
+
+        <rect x="692" y="78" width="146" height="40" rx="6" fill="#FFFFFF"/>
+
+        <text class="w5cH" x="44" y="76">ironbark-support-app</text>
+        <text class="w5cS" x="44" y="94">policy, illustrative</text>
+        <text class="w5cS" x="44" y="120">Allow Athena in wg-support-app</text>
+        <text class="w5cS" x="44" y="142">Allow GetDataAccess on *</text>
+        <text class="w5cS" x="44" y="164">Allow Glue reads, ironbark_gold</text>
+        <text class="w5cS" x="44" y="186">Allow 4 cell-filter actions</text>
+        <text class="w5cS" x="44" y="208">Allow S3 on results prefix</text>
+        <text class="w5cB" x="44" y="240">Deny s3:GetObject on Gold</text>
+
+        <text class="w5cH" x="322" y="94">Athena</text>
+        <text class="w5cS" x="322" y="112">wg-support-app</text>
+        <text class="w5cH" x="492" y="94">Lake Formation</text>
+        <text class="w5cS" x="492" y="112">vends credentials</text>
+        <text class="w5cH" x="702" y="94">Gold in S3</text>
+        <text class="w5cS" x="702" y="110">read, then filtered</text>
+
+        <text class="w5cH" x="694" y="186">Results bucket</text>
+        <text class="w5cS" x="694" y="204">wg-support-app/ only</text>
+
+        <text class="w5cB" x="444" y="250">explicit deny</text>
+        <text class="w5cB" x="444" y="270">wins over any Allow</text>
+
+        <text class="w5cH" x="694" y="252">Gold files, directly</text>
+        <text class="w5cS" x="694" y="270">AccessDenied from S3</text>
+
+        <text class="w5cN" x="30" y="316">Nothing in the Allow list reads the lake. The Deny is there for the day something else does.</text>
+      </svg>
+      <figcaption>🔍 Click to zoom - the allowed path is lit end to end; the direct read stops at the explicit deny, whatever any other policy says later</figcaption>
+    </figure>
+
+    <details class="card">
+      <summary><span class="mode live">Live</span>The policy, statement by statement<span class="mini">3 min</span><span class="caret">▶</span></summary>
+      <div class="body">
+        <p>Six statements, each tied to one step of the governed path or one side door. The four cell-filter actions are the ones the Lake Formation guide lists as prerequisites for querying tables with data cell filters; putting them in the same statement as GetDataAccess, on <code>"*"</code>, is our constructed choice. The Gold bucket name follows the naming pattern of <a href="https://phoebefu6.github.io/learn-medallion-lake-aws-with-phoebe/courses/05-gold-tables-people-query.html">Medallion Lake on AWS</a>: company, layer, Region, account, environment.</p>
+        <div class="prompt-box good"><span class="label">★ ironbark-support-app policy · illustrative, constructed, not run against AWS</span>{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "AthenaInOwnWorkgroupOnly",
+      "Effect": "Allow",
+      "Action": [
+        "athena:StartQueryExecution",
+        "athena:GetQueryExecution",
+        "athena:GetQueryResults",
+        "athena:StopQueryExecution"
+      ],
+      "Resource": "arn:aws:athena:ap-southeast-1:111122223333:workgroup/wg-support-app"
+    },
+    {
+      "Sid": "LakeFormationCredentials",
+      "Effect": "Allow",
+      "Action": [
+        "lakeformation:GetDataAccess",
+        "lakeformation:StartQueryPlanning",
+        "lakeformation:GetQueryState",
+        "lakeformation:GetWorkUnits",
+        "lakeformation:GetWorkUnitResults"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "GlueReadGoldCatalog",
+      "Effect": "Allow",
+      "Action": [
+        "glue:GetDatabase",
+        "glue:GetTable",
+        "glue:GetTables",
+        "glue:GetPartitions"
+      ],
+      "Resource": [
+        "arn:aws:glue:ap-southeast-1:111122223333:catalog",
+        "arn:aws:glue:ap-southeast-1:111122223333:database/ironbark_gold",
+        "arn:aws:glue:ap-southeast-1:111122223333:table/ironbark_gold/*"
+      ]
+    },
+    {
+      "Sid": "OwnResultsPrefixOnly",
+      "Effect": "Allow",
+      "Action": ["s3:GetObject", "s3:PutObject"],
+      "Resource": "arn:aws:s3:::ironbark-athena-results-apsoutheast1-111122223333/wg-support-app/*"
+    },
+    {
+      "Sid": "DenyDirectLakeRead",
+      "Effect": "Deny",
+      "Action": "s3:GetObject",
+      "Resource": "arn:aws:s3:::ironbark-gold-apsoutheast1-111122223333-dev/*"
+    }
+  ]
+}</div>
+        <p>Notice what is missing: no <code>s3:GetObject</code> on the lake, no S3 write outside the results prefix, no Spark actions, no other workgroup. The Glue statement reads table definitions only; the data behind them still goes through the grants.</p>
+      </div>
+    </details>
+
+    <details class="card">
+      <summary><span class="mode live">Live</span>Why the Deny, when nothing allows the read<span class="mini">1 min</span><span class="caret">▶</span></summary>
+      <div class="body">
+        <p>Because the Allow list is not the only source of Allows: another policy attached later, a group, or a bucket policy may grant the read, and an explicit Deny wins over all of them, so the door stays shut whoever opens it next (the evaluation logic is in <a href="https://phoebefu6.github.io/learn-aws-with-phoebe/courses/b2-iam-policies-as-code.html">Learn AWS, deep dive 2</a>).</p>
+        <p>The Deny does not break the governed path. On that path S3 is read with the credentials Lake Formation vends, whose permissions the AWS documentation says come from the role used to register the location, not from the app's own role.</p>
+      </div>
+    </details>
+
+    <details class="card">
+      <summary><span class="mode self">Self-study</span>The workgroup half: override, and the primary decision<span class="mini">2 min</span><span class="caret">▶</span></summary>
+      <div class="body">
+        <p><strong>Override client-side settings, on.</strong> When it is on, the workgroup's results location, expected bucket owner, encryption and object control win over whatever the console, API, JDBC or ODBC client specifies. Without it, the app's client could name a different output location and write its results somewhere the prefix-scoped IAM was never meant to cover. With it, the results land in <code>s3://ironbark-athena-results-apsoutheast1-111122223333/wg-support-app/</code>, encrypted as the workgroup says, every time.</p>
+        <p><strong>The primary decision session 4 left open.</strong> AWS recommends adding the primary workgroup to every user's policy as a fallback. For a person that is a fair trade. For an app, Ironbark (constructed) chooses the other side: the role allows only <code>wg-support-app</code>, nothing else in its policies allows <code>workgroup/*</code>, and a disabled workgroup means the app stops, loudly, rather than carrying on in primary with no byte limit and a shared history. Teams that need the fallback can choose it; they should write down that they did.</p>
+      </div>
+    </details>
+
+    <div class="callout example">
+      <span class="ex-pill">Real world</span>
+      <p><strong>A managed policy is a starting point, not an app role.</strong> The Athena guide notes that <code>lakeformation:GetDataAccess</code> is included in the AmazonAthenaFullAccess managed policy. That makes the managed policy convenient for a first query, and its name says what it is: full access to Athena. An app needs four Athena actions on one workgroup, one Lake Formation statement, catalog reads on one database and one results prefix. Writing those six statements takes an afternoon; finding out later what "full" included takes longer.</p>
+    </div>
+  </section>
+
+  <section class="section" id="demo-1">
+    <div class="section-kicker">
+      <span class="klabel">Build-along</span>
+      <h2>Review an app role and find the escape</h2>
+      <span class="tag demo">★ 22 min · everyone builds</span>
+    </div>
+    <p class="lede">The support app's role (Constructed Ironbark Freight example) has five statements. It was written before Lake Formation arrived and updated as the grants, filter and workgroup landed. You will read it as found, trace which path each statement opens, find the one that walks round every control from sessions 2 to 4, and measure what it exposes. The widget runs on real Olist rows (CC BY-NC-SA 4.0); the role, its history and the policies are constructed, and nothing was run against AWS.</p>
+
+    <figure class="zoomable">
+      <svg viewBox="0 0 880 350" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="The support app's role as found, five statements. AthenaInWorkgroup: athena:StartQueryExecution and three more, opens Athena in wg-support-app. LakeFormationAccess: GetDataAccess on star, opens vended credentials per query. GlueReadGold: Glue Get actions, opens table definitions, no data. ResultsPrefix: S3 get and put on the results prefix, opens its own result files. LegacyLakeRead, highlighted: s3:GetObject on the Gold bucket, left from before Lake Formation, opens the files around Lake Formation.">
+        <defs>
+          <filter id="w5dSk" x="-3%" y="-3%" width="106%" height="106%"><feTurbulence type="fractalNoise" baseFrequency="0.02" numOctaves="2" seed="54" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="2.4" xChannelSelector="R" yChannelSelector="G"/></filter>
+        </defs>
+        <style>
+          .w5dC { font: 700 11px ui-monospace, Menlo, monospace; fill: #1A2925; }
+          .w5dL { font: 600 12px Inter, sans-serif; fill: #1A2925; }
+          .w5dS { font: 400 11px Inter, sans-serif; fill: #4D605A; }
+          .w5dA { font: 700 11px Inter, sans-serif; fill: #4F796E; }
+          .w5dB { font: 800 11px Inter, sans-serif; fill: #6B3C00; }
+          .w5dN { font: 400 12px Inter, sans-serif; fill: #4D605A; }
+        </style>
+
+        <text class="w5dA" x="30" y="24">THE SUPPORT APP'S ROLE AS FOUND (CONSTRUCTED)</text>
+        <text class="w5dA" x="46" y="46">STATEMENT</text>
+        <text class="w5dA" x="196" y="46">ACTION AND RESOURCE</text>
+        <text class="w5dA" x="590" y="46">PATH IT OPENS</text>
+
+        <g filter="url(#w5dSk)" fill="none" stroke="#1A2925" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="30" y="56" width="820" height="44" rx="8" transform="rotate(-0.2 440 78)" fill="#FFFFFF"/>
+          <rect x="30" y="108" width="820" height="44" rx="8" transform="rotate(0.2 440 130)" fill="#FFFFFF"/>
+          <rect x="30" y="160" width="820" height="44" rx="8" transform="rotate(-0.15 440 182)" fill="#FFFFFF"/>
+          <rect x="30" y="212" width="820" height="44" rx="8" transform="rotate(0.15 440 234)" fill="#FFFFFF"/>
+          <rect x="30" y="264" width="820" height="44" rx="8" transform="rotate(-0.3 440 286)" fill="#F0B260"/>
+        </g>
+
+        <text class="w5dC" x="46" y="83">AthenaInWorkgroup</text>
+        <text class="w5dS" x="196" y="83">athena:StartQueryExecution and 3 more</text>
+        <text class="w5dL" x="590" y="83">Athena in wg-support-app</text>
+
+        <text class="w5dC" x="46" y="135">LakeFormationAccess</text>
+        <text class="w5dS" x="196" y="135">lakeformation:GetDataAccess, Resource *</text>
+        <text class="w5dL" x="590" y="135">vended credentials, per query</text>
+
+        <text class="w5dC" x="46" y="187">GlueReadGold</text>
+        <text class="w5dS" x="196" y="187">glue:GetDatabase and 3 Get actions</text>
+        <text class="w5dL" x="590" y="187">table definitions, no data</text>
+
+        <text class="w5dC" x="46" y="239">ResultsPrefix</text>
+        <text class="w5dS" x="196" y="239">s3:GetObject, PutObject: results prefix</text>
+        <text class="w5dL" x="590" y="239">its own result files</text>
+
+        <text class="w5dC" x="46" y="291">LegacyLakeRead</text>
+        <text class="w5dL" x="196" y="291">s3:GetObject on the Gold bucket</text>
+        <text class="w5dB" x="590" y="291">the files, around Lake Formation</text>
+
+        <text class="w5dN" x="30" y="334">Four statements serve the governed path. The fifth predates Lake Formation and walks round it.</text>
+      </svg>
+      <figcaption>🔍 Click to zoom - review a role by the path each statement opens; one old line can undo every grant written since</figcaption>
+    </figure>
+
+    <div class="steps">
+      <div class="step">
+        <p><strong>Read the role as found.</strong> Five statements. Read them as a reviewer would, without assuming any of them is harmless because it is old. Who may assume this role, its trust policy, is the other half of a role review and is taught in <a href="https://phoebefu6.github.io/learn-aws-foundation-with-phoebe/courses/04-roles-trust-and-oidc.html">Learn AWS Foundation, session 4</a>; tonight we review what the role may do.</p>
+        <div class="prompt-box good"><span class="label">★ Step 1 · ironbark-support-app as found · illustrative, constructed, not run against AWS</span>{
+  "Version": "2012-10-17",
+  "Statement": [
+    { "Sid": "AthenaInWorkgroup", "Effect": "Allow",
+      "Action": ["athena:StartQueryExecution", "athena:GetQueryExecution",
+                 "athena:GetQueryResults", "athena:StopQueryExecution"],
+      "Resource": "arn:aws:athena:ap-southeast-1:111122223333:workgroup/wg-support-app" },
+    { "Sid": "LakeFormationAccess", "Effect": "Allow",
+      "Action": ["lakeformation:GetDataAccess", "lakeformation:StartQueryPlanning",
+                 "lakeformation:GetQueryState", "lakeformation:GetWorkUnits",
+                 "lakeformation:GetWorkUnitResults"],
+      "Resource": "*" },
+    { "Sid": "GlueReadGold", "Effect": "Allow",
+      "Action": ["glue:GetDatabase", "glue:GetTable", "glue:GetTables", "glue:GetPartitions"],
+      "Resource": ["arn:aws:glue:ap-southeast-1:111122223333:catalog",
+                   "arn:aws:glue:ap-southeast-1:111122223333:database/ironbark_gold",
+                   "arn:aws:glue:ap-southeast-1:111122223333:table/ironbark_gold/*"] },
+    { "Sid": "ResultsPrefix", "Effect": "Allow",
+      "Action": ["s3:GetObject", "s3:PutObject"],
+      "Resource": "arn:aws:s3:::ironbark-athena-results-apsoutheast1-111122223333/wg-support-app/*" },
+    { "Sid": "LegacyLakeRead", "Effect": "Allow",
+      "Action": "s3:GetObject",
+      "Resource": "arn:aws:s3:::ironbark-gold-apsoutheast1-111122223333-dev/*" }
+  ]
+}</div>
+      </div>
+      <div class="step">
+        <p><strong>Trace each statement: which path does it open?</strong> Not "is it allowed" but "where does it lead". Four statements lead into the governed path or the app's own results. Mark the one that leads somewhere Lake Formation is not.</p>
+        <div class="prompt-box good"><span class="label">★ Step 2 · trace, done by reading the policy (no AWS call)</span>STATEMENT             OPENS                                      LAKE FORMATION CONSULTED?
+AthenaInWorkgroup     queries in wg-support-app                  yes, on every query
+LakeFormationAccess   vended credentials for governed reads      it is the consultation
+GlueReadGold          table definitions in ironbark_gold         metadata only, no rows
+ResultsPrefix         the app's own result files                 no, but they hold only filtered output
+LegacyLakeRead        the Gold Parquet files themselves          no, never</div>
+      </div>
+      <div class="step">
+        <p><strong>Find the escape.</strong> <code>LegacyLakeRead</code> was added when the app first read the lake directly, before Lake Formation was registered, and nobody removed it when the grants arrived. It lets the app call <code>s3:GetObject</code> on every Parquet file in the Gold bucket. Lake Formation grants never see that request: no SELECT check, no LF-Tag, no cell filter. Everything sessions 2 to 4 built for this app is still in place, and none of it applies to this call.</p>
+      </div>
+      <div class="step">
+        <p><strong>Measure it.</strong> Press "Role as found". Through Athena the app gets 3,000 customer rows with the columns customer_state, customer_region, customer_id and customer_city: zip removed, cities for the South only, 398 personal data values. The direct S3 read gets every row and every column of customers and orders: 6,000 personal data values. Total readable: 6,000. Now press "Role fixed: explicit deny on s3:GetObject". The direct read gets AccessDenied from S3 (explicit deny), 0 values, and the total falls to 398, the number the filter was designed to give.</p>
+        <div class="lfa-bench" data-mode="escape"></div>
+      </div>
+      <div class="step">
+        <p><strong>Write the fix.</strong> Three changes, and the first needs both halves. Remove the old Allow AND add the explicit Deny: removing alone leaves the door one careless policy away from reopening. Keep the results statement on the workgroup's prefix only. Turn on override client-side settings so the client cannot move its results or change their encryption.</p>
+        <div class="prompt-box good"><span class="label">★ Step 5 · the fix · illustrative, constructed, not run against AWS</span>REMOVE   { "Sid": "LegacyLakeRead", "Effect": "Allow", "Action": "s3:GetObject",
+           "Resource": "arn:aws:s3:::ironbark-gold-apsoutheast1-111122223333-dev/*" }
+
+ADD      { "Sid": "DenyDirectLakeRead", "Effect": "Deny", "Action": "s3:GetObject",
+           "Resource": "arn:aws:s3:::ironbark-gold-apsoutheast1-111122223333-dev/*" }
+
+KEEP     ResultsPrefix on
+         arn:aws:s3:::ironbark-athena-results-apsoutheast1-111122223333/wg-support-app/*
+
+aws athena update-work-group \
+  --work-group wg-support-app \
+  --configuration-updates 'EnforceWorkGroupConfiguration=true'</div>
+      </div>
+      <div class="step">
+        <p><strong>Ask how you would know if it had happened anyway.</strong> A direct read never reaches Lake Formation, so it leaves no Lake Formation event. It would show only as an S3 data event in CloudTrail, and S3 data events are recorded only if someone enabled them, which costs extra. On the governed path, the documentation says each <code>s3:GetObject</code> corresponds to a <code>lakeformation:GetDataAccess</code> call; a GetObject from the app's own role with no Lake Formation call beside it is what an escape looks like. Session 6 reads those trails, and on the full bench the dashed "Escape" button on rung 5 puts the support app back at 6,000.</p>
+        <div class="prompt-box good"><span class="label">★ Step 6 · the review note for Ironbark's file (constructed)</span>Role reviewed     arn:aws:iam::111122223333:role/ironbark-support-app
+Finding           LegacyLakeRead allowed s3:GetObject on the Gold bucket (pre Lake Formation)
+Exposure          6,000 PII values readable directly vs 398 through Athena (widget, real rows)
+Fix               statement removed; explicit Deny added; results prefix only; override on
+Evidence needed   S3 data events on the Gold bucket (off unless enabled; charged): session 6</div>
+      </div>
+    </div>
+
+    <div class="callout tip">
+      <p><strong>Review the role, not just the grants.</strong> Every grant on the Lake Formation side can be perfect and the app still read everything, because the escape lives in IAM. A role review is short when the role is small: list each statement, say which path it opens, and ask whether Lake Formation is consulted on that path. Any "no" that is not the app's own results prefix is a finding.</p>
+    </div>
+  </section>
+
+  <section class="section" id="exercise">
+    <div class="section-kicker">
+      <span class="klabel">Homework</span>
+      <h2>Before session 6</h2>
+      <span class="tag exercise">30 min</span>
+    </div>
+    <ol>
+      <li><strong>Trace one app role you know.</strong> One line per statement: the path it opens, and whether your governance layer is consulted on that path.</li>
+      <li><strong>Find your results bucket.</strong> Write down which roles can list it today, and whether each workgroup writes to its own prefix.</li>
+      <li><strong>Name the shared history.</strong> List the workgroups that hold more than one kind of reader, and what a member could learn from the others' query strings.</li>
+      <li><strong>Decide the fallback.</strong> For one app, write two sentences: primary workgroup as a fallback, or an app that stops when its workgroup does, and who agreed.</li>
+    </ol>
+  </section>
+
+  <section class="section" id="quiz">
+    <div class="section-kicker">
+      <span class="klabel">Check yourself</span>
+      <h2>Three questions</h2>
+    </div>
+    <p>Clear all three and session 5 gets stamped in your passport.</p>
+
+    <div class="quiz-q" data-answer="3">
+      <p class="qtext">1 · A role has a Lake Formation data cell filter on <code>customers</code> that hides the zip column, and an IAM statement allowing <code>s3:GetObject</code> on the lake's Gold prefix. What can it read?</p>
+      <button class="qopt" type="button">A · Only the filtered columns and rows: Lake Formation wins</button>
+      <button class="qopt" type="button">B · Nothing: the two permissions conflict and both are denied</button>
+      <button class="qopt" type="button">C · The filtered rows through Athena, and nothing in S3, because the location is registered</button>
+      <button class="qopt" type="button">D · Everything, by reading the Parquet files directly: Lake Formation never sees a direct S3 request</button>
+      <p class="qwhy">The AWS documentation says the Lake Formation permissions model does not prevent S3 API or console access that IAM or S3 policies allow. The filter applies only on the governed path.</p>
+    </div>
+
+    <div class="quiz-q" data-answer="0">
+      <p class="qtext">2 · Does an app that queries Lake Formation governed data through Athena need <code>s3:GetObject</code> on the lake?</p>
+      <button class="qopt" type="button">A · No: Lake Formation vends Athena temporary credentials from the registration role; the app needs <code>lakeformation:GetDataAccess</code></button>
+      <button class="qopt" type="button">B · Yes: Athena reads S3 with the caller's own permissions</button>
+      <button class="qopt" type="button">C · Yes, but only on the columns it is allowed to see</button>
+      <button class="qopt" type="button">D · Only if the table has a data cell filter</button>
+      <p class="qwhy">Registering a location grants the required S3 permissions through the role used to register it. The querying user needs GetDataAccess with Resource "*", and no S3 read on the lake.</p>
+    </div>
+
+    <div class="quiz-q" data-answer="2">
+      <p class="qtext">3 · Which of these does Lake Formation NOT protect?</p>
+      <button class="qopt" type="button">A · Columns excluded from a grant</button>
+      <button class="qopt" type="button">B · Rows outside a row filter</button>
+      <button class="qopt" type="button">C · Query result files in S3</button>
+      <button class="qopt" type="button">D · Tables the principal holds no grant on</button>
+      <p class="qwhy">Results locations cannot be registered with Lake Formation, and unless IAM limits access, Athena users can read result files for data they hold no Lake Formation permission on.</p>
+    </div>
+
+    <p class="quiz-score"></p>
+  </section>
+
+  <section class="section" id="official">
+    <div class="section-kicker">
+      <span class="klabel">Sources covered</span>
+      <h2>What this session teaches, and where it came from</h2>
+    </div>
+    <div class="covered">
+      <div class="covered-row"><span class="status pill solid">✓</span><span class="name">Lake Formation Developer Guide: underlying data access control</span><span class="note">GetDataAccess with Resource "*", the user not an execution role for Athena, the registration role supplies S3 permissions, no block on direct S3 access; read at source 2026-11-30</span></div>
+      <div class="covered-row"><span class="status pill solid">✓</span><span class="name">Athena User Guide: Lake Formation security and how Athena accesses Lake Formation data</span><span class="note">Credential vending per query, the allowed-column list, credentials discarded, no IAM read policies needed, writes and unregistered data outside, CTAS needs S3 write, query history; read at source 2026-11-30</span></div>
+      <div class="covered-row"><span class="status pill solid">✓</span><span class="name">Athena User Guide: considerations and limitations with Lake Formation</span><span class="note">Results locations cannot be registered, result files leak unless IAM limits them; plus the Lake Formation pages on Athena Spark, the four cell-filter actions and fail-closed engines; read at source 2026-11-30</span></div>
+      <div class="covered-row"><span class="status pill solid">✓</span><span class="name">Athena User Guide: workgroup IAM policies and override client-side settings</span><span class="note">Allowing one workgroup does not deny others; override makes the workgroup's results location and encryption win; read at source 2026-11-30</span></div>
+      <div class="covered-row"><span class="status pill solid">✓</span><span class="name">The escape widget</span><span class="note">Real Olist rows (CC BY-NC-SA 4.0) on the page engine; the role, the legacy statement and the fix are constructed</span></div>
+      <div class="covered-row"><span class="status pill solid">✓</span><span class="name">Ironbark Freight</span><span class="note">Constructed example; every policy, bucket name and command is invented and none was run against AWS</span></div>
+    </div>
+    <p class="mono" style="margin-top:14px">Every fact on this page, and its verification tier, is recorded in the course's source map.</p>
+  </section>
+
+  <section class="cheat" id="cheatsheet">
+    <h3>Session 5 cheat sheet <span>· pin this</span></h3>
+    <div class="grid-2">
+      <div class="cheat-item"><b>Vending</b><span>Lake Formation checks, then lends Athena temporary credentials and the column list for one query.</span></div>
+      <div class="cheat-item"><b>What the app needs</b><span>lakeformation:GetDataAccess on "*", Athena on its workgroup, Glue reads. No S3 read on the lake.</span></div>
+      <div class="cheat-item"><b>The bypass</b><span>IAM or a bucket policy allowing s3:GetObject reads every row and column. Lake Formation never sees it.</span></div>
+      <div class="cheat-item"><b>Other side doors</b><span>Result files, query history, writes, unregistered data, Athena Spark. IAM closes them, not grants.</span></div>
+      <div class="cheat-item"><b>Remove and deny</b><span>Delete the old Allow and add an explicit Deny on the lake, so no later Allow reopens it.</span></div>
+      <div class="cheat-item"><b>The workgroup half</b><span>Own results prefix, override client-side settings on, the app alone in its workgroup.</span></div>
+    </div>
+  </section>
+
+  <div class="callout next">
+    <span class="nx-pill">Next session</span>
+    <p>The support app now has one way in. Session 6 asks what proves it: which CloudTrail events record a grant, a credential vend and a query, what a direct S3 read would leave behind, and the full access bench, where every fix from sessions 1 to 5 runs on real rows, the escape included.</p>
+  </div>
+
+  <footer class="pagefoot">
+    <span>Session 5 of 6 · learn-lake-formation-athena-with-phoebe · by Phoebe Fu &nbsp;·&nbsp; 📚 <a href="https://phoebefu6.github.io/learn-with-phoebe/">Learn with Phoebe ↗</a></span>
+    <span><a href="04-athena-workgroups-and-byte-limits.html">← Prev: Athena workgroups and byte limits</a> &nbsp;·&nbsp; <a href="06-audit-and-the-access-bench.html">Next: Audit and the access bench →</a></span>
+  </footer>
+
+</main>
+
+<script src="../assets/lfa-sample.js?v=1"></script>
+<script src="../assets/lfa-live.js?v=1"></script>
+<script src="../assets/app.js?v=2"></script>
+</body>
+</html>
