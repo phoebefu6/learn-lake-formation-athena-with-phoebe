@@ -68,7 +68,7 @@ target: never collapse whitespace, dissolve a list into a paragraph, or drop a c
   "Contested or unresolved" list names them.
 - Facts the map marks as read at source may be stated plainly with "the AWS documentation says"; anything else is
   "reported" or cut.
-- NEVER "draw" or "draws". No cross marks anywhere (no ✗ ✘ ✕ ❌ ×): label states in words. A tick ✓ in the
+- Describe chance in plain words. No cross marks anywhere (no ✗ ✘ ✕ ❌ ×): label states in words. A tick ✓ in the
   coverage pills is fine.
 - Default to the English word; no Chinese terms.
 - Titles, widget ids and class names must not collide with siblings. Banned titles: "Who can see what, and who
